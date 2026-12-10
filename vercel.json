@@ -1,19 +1,16 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "services": {
-    "backend": {
-      "root": "backend",
-      "framework": "fastapi",
-      "entrypoint": "app.main:app"
-    },
-    "frontend": {
-      "root": "frontend",
-      "framework": "vite"
+  "buildCommand": "cd frontend && npm ci && npm run build",
+  "outputDirectory": "frontend/dist",
+  "installCommand": "cd frontend && npm ci",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "backend/**"
     }
   },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": { "service": "backend"  } },
-    { "source": "/health",   "destination": { "service": "backend"  } },
-    { "source": "/(.*)",     "destination": { "service": "frontend" } }
+    { "source": "/health",   "destination": "/api/index" },
+    { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/((?!assets/|favicon|pv-logo|robots|PromptVault_Demo).*)", "destination": "/index.html" }
   ]
 }

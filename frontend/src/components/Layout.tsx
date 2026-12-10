@@ -94,7 +94,7 @@ export const Layout: React.FC = () => {
   // Same-origin "/health" is routed to the backend by vercel.json rewrites in prod;
   // for local dev set VITE_HEALTH_URL (e.g. http://localhost:8000/health).
   useEffect(() => {
-    const healthUrl = (import.meta as any).env?.VITE_HEALTH_URL ?? "/health";
+    const healthUrl = (import.meta as any).env?.VITE_HEALTH_URL ?? "/api/health";
     const checkHealth = () => {
       fetch(healthUrl)
         .then((res) => {
