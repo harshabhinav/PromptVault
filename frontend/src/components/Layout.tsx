@@ -369,6 +369,11 @@ export const Layout: React.FC = () => {
             </AnimatePresence>
           </div>
 
+          {/* LogoutModal is intentionally rendered at the root level (below),
+              not here — the root motion.div's framer transform turns `fixed`
+              into "fixed relative to root", so a modal nested in the sidebar
+              gets stuck inside the sidebar's stacking context. */}
+
           {!collapsed ? (
             <>
               <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-card/40 text-[10px] font-semibold border border-border/40">
@@ -412,13 +417,6 @@ export const Layout: React.FC = () => {
           )}
         </div>
 
-        {/* Logout Modal */}
-        <LogoutModal
-          isOpen={showLogoutModal}
-          onClose={() => setShowLogoutModal(false)}
-          onConfirm={handleLogout}
-          isLoading={isLoggingOut}
-        />
       </aside>
 
 
@@ -568,6 +566,15 @@ export const Layout: React.FC = () => {
           </div>
         )}
       </AnimatePresence>
+
+      {/* Logout confirmation — mounted at root so it stacks above the sidebar
+          AND the main content, regardless of which triggered it. */}
+      <LogoutModal
+        isOpen={showLogoutModal}
+        onClose={() => setShowLogoutModal(false)}
+        onConfirm={handleLogout}
+        isLoading={isLoggingOut}
+      />
     </motion.div>
   );
 };

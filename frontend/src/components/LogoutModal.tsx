@@ -19,15 +19,15 @@ export const LogoutModal: React.FC<LogoutModalProps> = ({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-[60] p-4">
           <div className="absolute inset-0" onClick={onClose} />
-          
+
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.95, opacity: 0 }}
             transition={{ duration: 0.15, ease: "easeOut" }}
-            className="relative bg-card border border-border rounded-xl w-full max-w-sm p-6 shadow-2xl z-55 flex flex-col font-sans select-none"
+            className="relative bg-card border border-border rounded-xl w-full max-w-sm p-6 shadow-2xl z-[61] flex flex-col font-sans select-none"
           >
             <div className="flex items-center justify-between border-b border-border/50 pb-3">
               <h3 className="font-bold text-sm tracking-tight text-foreground flex items-center gap-2">
