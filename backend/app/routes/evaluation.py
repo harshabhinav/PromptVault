@@ -5,6 +5,7 @@ GET    /evaluations/provider-status  -> whether inference is configured
 POST   /evaluations/static           -> evaluate two prompts without executing them
 POST   /evaluations/performance      -> execute and judge two prompts on test inputs
 GET    /evaluations                  -> history for the current user
+DELETE /evaluations                  -> delete every evaluation owned by the current user
 GET    /evaluations/{id}             -> full report
 DELETE /evaluations/{id}             -> delete own evaluation
 """
@@ -454,6 +455,36 @@ def get_evaluation(
     if not s or s.user_id != user.id:
         raise HTTPException(status_code=404, detail="Evaluation not found")
     return _session_to_response(s)
+
+
+@router.delete("", status_code=200)
+def delete_all_evaluations(
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_session),
+) -> Dict[str, int]:
+    """Wipe the current user's entire evaluation history and its parameter scores.
+
+    Scoped strictly by `user_id` — never touches another user's rows.
+    Returns the number of sessions deleted so the client can show a toast.
+    """
+    sessions = db.exec(
+        select(EvaluationSession).where(EvaluationSession.user_id == user.id)
+    ).all()
+    if not sessions:
+        return {"deleted": 0}
+
+    session_ids = [s.id for s in sessions]
+    scores = db.exec(
+        select(EvaluationParameterScore).where(
+            EvaluationParameterScore.session_id.in_(session_ids)
+        )
+    ).all()
+    for sc in scores:
+        db.delete(sc)
+    for s in sessions:
+        db.delete(s)
+    db.commit()
+    return {"deleted": len(sessions)}
 
 
 @router.delete("/{evaluation_id}", status_code=204)

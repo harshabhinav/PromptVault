@@ -522,6 +522,10 @@ export const evaluationApi = {
   delete: async (id: number): Promise<void> => {
     await api.delete(`/evaluations/${id}`);
   },
+  deleteAll: async (): Promise<{ deleted: number }> => {
+    const res = await api.delete(`/evaluations`);
+    return res.data ?? { deleted: 0 };
+  },
 };
 
 export const authApi = {

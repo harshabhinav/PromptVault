@@ -4,7 +4,7 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Sparkles, Trophy, AlertCircle, CheckCircle2, Loader2, Plus, Trash2,
-  History, Scale, Beaker, BarChart3, Lightbulb, KeyRound,
+  History, Scale, Beaker, BarChart3, Lightbulb, KeyRound, X,
 } from "lucide-react";
 import {
   blueprintApi,
@@ -143,6 +143,16 @@ export const Evaluate: React.FC = () => {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["evaluations"] });
       setLatest((prev) => prev && prev.id ? prev : prev);
+    },
+  });
+
+  const [showClearAll, setShowClearAll] = useState(false);
+  const clearAllHistory = useMutation({
+    mutationFn: () => evaluationApi.deleteAll(),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["evaluations"] });
+      setLatest(null);
+      setShowClearAll(false);
     },
   });
 
@@ -374,8 +384,25 @@ export const Evaluate: React.FC = () => {
 
         {/* History */}
         <div className="rounded-2xl border border-border/70 bg-card/60 backdrop-blur-xl p-4 space-y-3 h-fit lg:sticky lg:top-6">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            <History className="h-3.5 w-3.5" /> History
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              <History className="h-3.5 w-3.5" /> History
+              {history.length > 0 && (
+                <span className="text-[10px] font-mono text-muted-foreground/70 normal-case tracking-normal">
+                  ({history.length})
+                </span>
+              )}
+            </div>
+            {history.length > 0 && (
+              <button
+                onClick={() => setShowClearAll(true)}
+                title="Delete all evaluations"
+                className="flex items-center gap-1 text-[10px] font-semibold text-rose-400 hover:text-rose-300 border border-rose-500/30 hover:border-rose-500/50 bg-rose-500/5 hover:bg-rose-500/10 rounded-lg px-2 py-1 transition-colors"
+              >
+                <Trash2 className="h-3 w-3" />
+                Clear all
+              </button>
+            )}
           </div>
           {history.length === 0 ? (
             <div className="text-[11px] text-muted-foreground py-4 text-center">
@@ -435,6 +462,70 @@ export const Evaluate: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Clear-all confirmation */}
+      <AnimatePresence>
+        {showClearAll && (
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-[60] p-4">
+            <div
+              className="absolute inset-0"
+              onClick={() => !clearAllHistory.isPending && setShowClearAll(false)}
+            />
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              transition={{ duration: 0.15, ease: "easeOut" }}
+              className="relative bg-card border border-border rounded-xl w-full max-w-sm p-6 shadow-2xl z-[61] flex flex-col font-sans select-none"
+            >
+              <div className="flex items-center justify-between border-b border-border/50 pb-3">
+                <h3 className="font-bold text-sm tracking-tight text-foreground flex items-center gap-2">
+                  <Trash2 className="h-4 w-4 text-rose-500" />
+                  Delete all evaluations?
+                </h3>
+                <button
+                  onClick={() => setShowClearAll(false)}
+                  disabled={clearAllHistory.isPending}
+                  className="text-muted-foreground hover:text-foreground disabled:opacity-50 transition-colors"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="py-4 text-xs text-muted-foreground leading-relaxed">
+                This permanently removes every evaluation on your account
+                {history.length > 0 && <> ({history.length} total)</>} and every
+                parameter score they produced. Prompt versions and blueprints are
+                not affected. This cannot be undone.
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border/50">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowClearAll(false)}
+                  disabled={clearAllHistory.isPending}
+                  className="h-8 text-xs px-3 font-semibold"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => clearAllHistory.mutate()}
+                  disabled={clearAllHistory.isPending}
+                  className="h-8 text-xs px-4 bg-rose-600 hover:bg-rose-700 text-white font-semibold shadow-md"
+                >
+                  {clearAllHistory.isPending ? (
+                    <span className="flex items-center gap-1.5">
+                      <Loader2 className="h-3 w-3 animate-spin" /> Deleting…
+                    </span>
+                  ) : (
+                    <>Delete all</>
+                  )}
+                </Button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
