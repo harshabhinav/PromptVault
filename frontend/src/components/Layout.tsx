@@ -90,10 +90,13 @@ export const Layout: React.FC = () => {
     });
   };
 
-  // Check health periodically
+  // Check health periodically.
+  // Same-origin "/health" is routed to the backend by vercel.json rewrites in prod;
+  // for local dev set VITE_HEALTH_URL (e.g. http://localhost:8000/health).
   useEffect(() => {
+    const healthUrl = (import.meta as any).env?.VITE_HEALTH_URL ?? "/health";
     const checkHealth = () => {
-      fetch("http://localhost:8000/health")
+      fetch(healthUrl)
         .then((res) => {
           if (res.status === 200) setApiStatus("online");
           else setApiStatus("offline");

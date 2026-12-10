@@ -1,8 +1,13 @@
 import axios from "axios";
 
-// Base API instance targeting the FastAPI server
+// Base API instance.
+// In production, same-origin "/api" is routed to the backend service by vercel.json rewrites.
+// For local dev against a separately-running uvicorn, set VITE_API_URL in .env.local
+// (e.g. VITE_API_URL=http://localhost:8000/api).
+const API_BASE_URL = import.meta.env.VITE_API_URL ?? "/api";
+
 const api = axios.create({
-  baseURL: "http://localhost:8000/api",
+  baseURL: API_BASE_URL,
   headers: {
     "Content-Type": "application/json",
   },
