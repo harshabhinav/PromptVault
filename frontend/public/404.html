@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PromptVault</title>
+  <meta name="robots" content="noindex" />
+  <style>
+    body { background: #0a0a0f; margin: 0; }
+  </style>
+  <script>
+    // SPA fallback for static hosts that return 404 on client-side routes.
+    // Preserve the requested path in sessionStorage, then redirect to the
+    // app entry so React Router can restore it on mount.
+    (function () {
+      try {
+        var target = location.pathname + location.search + location.hash;
+        if (target && target !== "/") {
+          sessionStorage.setItem("pv-spa-redirect", target);
+        }
+      } catch (e) {}
+      location.replace("/");
+    })();
+  </script>
+</head>
+<body></body>
+</html>
