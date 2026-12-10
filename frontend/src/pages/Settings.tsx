@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Key, Eye, EyeOff, Save, Trash2, CheckCircle2, AlertCircle, RefreshCw,
-  ShieldCheck, ExternalLink, Sparkles
+  ShieldCheck, ExternalLink, Sparkles, LogOut, UserCheck
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
@@ -10,10 +11,15 @@ import { Input, Label } from "../components/ui/Input";
 import { Badge } from "../components/ui/Badge";
 import { settingsApi, ApiKeyStatus } from "../services/api";
 import { PROMPTVAULT_EXTENSION_STORE_URL } from "../config";
+import { useAuth } from "../context/AuthContext";
+import { LogoutModal } from "../components/LogoutModal";
 
 type TestResult = { success: boolean; message: string };
 
 export const Settings: React.FC = () => {
+  const navigate = useNavigate();
+  const { user, signOut } = useAuth();
+
   const [status, setStatus] = useState<ApiKeyStatus | null>(null);
   const [draftKey, setDraftKey] = useState<string>("");
   const [reveal, setReveal] = useState<boolean>(false);
@@ -22,6 +28,31 @@ export const Settings: React.FC = () => {
   const [testing, setTesting] = useState<boolean>(false);
   const [test, setTest] = useState<TestResult | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  const [showLogoutModal, setShowLogoutModal] = useState<boolean>(false);
+  const [loggingOut, setLoggingOut] = useState<boolean>(false);
+
+  const userDisplayName =
+    user?.user_metadata?.full_name || user?.email?.split("@")[0] || "PromptVault User";
+  const userEmail = user?.email || "user@promptvault.io";
+  const userInitials =
+    userDisplayName
+      .split(" ")
+      .map((n: string) => n[0])
+      .join("")
+      .substring(0, 2)
+      .toUpperCase() || "PV";
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await signOut();
+      navigate("/login", { replace: true });
+    } finally {
+      setLoggingOut(false);
+      setShowLogoutModal(false);
+    }
+  };
 
   const [isExtensionConnected, setIsExtensionConnected] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
@@ -293,6 +324,41 @@ export const Settings: React.FC = () => {
             </CardContent>
           </Card>
 
+          {/* Account */}
+          <Card className="glass-card shadow-none">
+            <CardHeader className="p-5 border-b border-border/50">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <UserCheck className="h-4 w-4 text-indigo-400" />
+                Account
+              </CardTitle>
+              <CardDescription>
+                Signed in via Supabase. Log out to clear this browser's session.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-5 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-10 w-10 rounded-full bg-gradient-to-tr from-indigo-600 to-purple-600 border border-indigo-400/40 flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-sm">
+                  {userInitials}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-foreground truncate">{userDisplayName}</div>
+                  <div className="text-[11px] text-muted-foreground font-mono truncate">{userEmail}</div>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowLogoutModal(true)}
+                isLoading={loggingOut}
+                disabled={loggingOut}
+                className="h-8 text-xs gap-1.5 border-rose-500/30 text-rose-400 hover:bg-rose-500/10 shrink-0"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Log out
+              </Button>
+            </CardContent>
+          </Card>
+
           {/* Browser extension (preserved) */}
           <Card className="glass-card shadow-none">
             <CardHeader className="p-5 border-b border-border/50">
@@ -343,6 +409,13 @@ export const Settings: React.FC = () => {
           </Card>
         </div>
       </div>
+
+      <LogoutModal
+        isOpen={showLogoutModal}
+        onClose={() => setShowLogoutModal(false)}
+        onConfirm={handleLogout}
+        isLoading={loggingOut}
+      />
     </motion.div>
   );
 };
