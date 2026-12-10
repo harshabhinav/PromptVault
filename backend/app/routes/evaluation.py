@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import delete as sa_delete
 from sqlmodel import Session, select
 
 from app.auth.security import AuthenticatedUser, get_current_user
@@ -464,27 +465,25 @@ def delete_all_evaluations(
 ) -> Dict[str, int]:
     """Wipe the current user's entire evaluation history and its parameter scores.
 
-    Scoped strictly by `user_id` — never touches another user's rows.
-    Returns the number of sessions deleted so the client can show a toast.
+    Scoped strictly by `user_id` — never touches another user's rows. Runs as
+    two bulk DELETE statements (scores first for the FK, then sessions) so it
+    finishes fast and doesn't trip the Vercel serverless timeout even when the
+    user has hundreds of past evaluations.
     """
-    sessions = db.exec(
-        select(EvaluationSession).where(EvaluationSession.user_id == user.id)
-    ).all()
-    if not sessions:
-        return {"deleted": 0}
+    user_session_ids = select(EvaluationSession.id).where(
+        EvaluationSession.user_id == user.id
+    )
 
-    session_ids = [s.id for s in sessions]
-    scores = db.exec(
-        select(EvaluationParameterScore).where(
-            EvaluationParameterScore.session_id.in_(session_ids)
+    db.execute(
+        sa_delete(EvaluationParameterScore).where(
+            EvaluationParameterScore.session_id.in_(user_session_ids)
         )
-    ).all()
-    for sc in scores:
-        db.delete(sc)
-    for s in sessions:
-        db.delete(s)
+    )
+    result = db.execute(
+        sa_delete(EvaluationSession).where(EvaluationSession.user_id == user.id)
+    )
     db.commit()
-    return {"deleted": len(sessions)}
+    return {"deleted": int(result.rowcount or 0)}
 
 
 @router.delete("/{evaluation_id}", status_code=204)

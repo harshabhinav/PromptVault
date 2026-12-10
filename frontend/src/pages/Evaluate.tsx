@@ -147,12 +147,22 @@ export const Evaluate: React.FC = () => {
   });
 
   const [showClearAll, setShowClearAll] = useState(false);
+  const [clearAllError, setClearAllError] = useState<string | null>(null);
   const clearAllHistory = useMutation({
     mutationFn: () => evaluationApi.deleteAll(),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["evaluations"] });
+    onMutate: () => setClearAllError(null),
+    onSuccess: async () => {
       setLatest(null);
+      await qc.invalidateQueries({ queryKey: ["evaluations"] });
+      await qc.refetchQueries({ queryKey: ["evaluations"] });
       setShowClearAll(false);
+    },
+    onError: (err: any) => {
+      const detail =
+        err?.response?.data?.detail ||
+        err?.message ||
+        "Could not delete history. Try again.";
+      setClearAllError(typeof detail === "string" ? detail : JSON.stringify(detail));
     },
   });
 
@@ -395,7 +405,7 @@ export const Evaluate: React.FC = () => {
             </div>
             {history.length > 0 && (
               <button
-                onClick={() => setShowClearAll(true)}
+                onClick={() => { setClearAllError(null); setShowClearAll(true); }}
                 title="Delete all evaluations"
                 className="flex items-center gap-1 text-[10px] font-semibold text-rose-400 hover:text-rose-300 border border-rose-500/30 hover:border-rose-500/50 bg-rose-500/5 hover:bg-rose-500/10 rounded-lg px-2 py-1 transition-colors"
               >
@@ -497,6 +507,12 @@ export const Evaluate: React.FC = () => {
                 parameter score they produced. Prompt versions and blueprints are
                 not affected. This cannot be undone.
               </div>
+              {clearAllError && (
+                <div className="mb-3 p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 text-[11px] flex items-start gap-2">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                  <span>{clearAllError}</span>
+                </div>
+              )}
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-border/50">
                 <Button
                   variant="outline"
