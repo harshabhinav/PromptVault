@@ -37,3 +37,6 @@ release/
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Local-only extension release artifacts (zip + notes)
+releases/
