@@ -43,7 +43,10 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["http://localhost:3000/*", "http://127.0.0.1:3000/*"],
+      "matches": [
+        "http://localhost:3001/*",
+        "http://127.0.0.1:3001/*"
+      ],
       "js": ["token_bridge.js"],
       "run_at": "document_idle"
     }

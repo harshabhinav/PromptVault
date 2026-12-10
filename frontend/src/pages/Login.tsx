@@ -11,6 +11,7 @@ import { HeroWorkspace } from "../components/motion/HeroWorkspace";
 import { SplitText, ScrollText, Parallax } from "../components/motion/TextMotion";
 import { WorkflowStory } from "../components/motion/WorkflowStory";
 import { CountUp } from "../components/motion/CountUp";
+import { useSmoothScroll } from "../hooks/useSmoothScroll";
 
 const GRADIENT_TEXT = "bg-clip-text text-transparent bg-gradient-to-r from-white via-indigo-200 to-purple-400";
 
@@ -26,6 +27,10 @@ export const Login: React.FC<{ initialMode?: "signin" | "signup" }> = ({ initial
   const navigate = useNavigate();
   const { signInWithEmail, signUp, resendVerification, signInWithGoogle } = useAuth();
   const shouldReduceMotion = useReducedMotion();
+
+  // Butter-smooth wheel/trackpad/key scrolling on the landing page.
+  // Auto-disables on unmount so the app shell keeps native scrolling.
+  useSmoothScroll(true);
 
   // 3D depth effects: only for precise pointers (desktop) and when motion is allowed
   const [finePointer, setFinePointer] = useState(false);
@@ -182,15 +187,17 @@ export const Login: React.FC<{ initialMode?: "signin" | "signup" }> = ({ initial
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    const { error, requires_verification, message } = await signUp(fullName, email, password);
+    const { error } = await signUp(fullName, email, password);
     setLoading(false);
 
     if (error) {
       setErrorMessage(error.message || "Failed to create account.");
-    } else if (requires_verification) {
-      setAuthMode("check_email");
-      setResendCountdown(60);
-      setSuccessMessage(message || "We've sent a verification link to your email.");
+    } else {
+      setFullName("");
+      setEmail("");
+      setPassword("");
+      setConfirmPassword("");
+      await navigateToDashboardWithTransition();
     }
   };
 

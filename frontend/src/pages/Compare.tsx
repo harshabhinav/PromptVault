@@ -202,7 +202,7 @@ export const Compare: React.FC = () => {
   const handleBpChange = (val: string) => {
     const id = parseInt(val);
     setSelectedBpId(id);
-    navigate(`/compare?id=${id}`);
+    navigate(`/git-diff?id=${id}`);
     setIsDiffGenerated(false);
     compareMutation.reset();
   };
@@ -310,7 +310,7 @@ export const Compare: React.FC = () => {
           <div>
             <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
               <ArrowRightLeft className="h-5 w-5 text-indigo-500" />
-              Compare Prompt Versions
+              Git Diff
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">Perform visual Git diffs and evaluate model completions concurrently.</p>
           </div>

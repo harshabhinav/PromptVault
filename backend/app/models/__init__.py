@@ -9,6 +9,7 @@ from .playground_session import PlaygroundSession
 from .api_key import UserApiKey
 from .email_otp import EmailOTP
 from .email_verification_token import EmailVerificationToken
+from .evaluation import EvaluationSession, EvaluationParameterScore
 
 __all__ = [
     "User",
@@ -21,5 +22,7 @@ __all__ = [
     "PlaygroundSession",
     "UserApiKey",
     "EmailOTP",
-    "EmailVerificationToken"
+    "EmailVerificationToken",
+    "EvaluationSession",
+    "EvaluationParameterScore",
 ]

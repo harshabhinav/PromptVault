@@ -695,7 +695,7 @@ export const BlueprintEditor: React.FC = () => {
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              navigate(`/compare?id=${blueprintId}`);
+                              navigate(`/git-diff?id=${blueprintId}`);
                             }}
                             className="h-5 w-5 rounded hover:bg-indigo-500/10 text-indigo-400 flex items-center justify-center"
                             title={`Compare versions`}
@@ -1170,7 +1170,7 @@ export const BlueprintEditor: React.FC = () => {
           <Button 
             variant="outline" 
             size="sm" 
-            onClick={() => navigate(`/compare?id=${blueprintId}`)}
+            onClick={() => navigate(`/git-diff?id=${blueprintId}`)}
             disabled={versions.length < 2}
             className="h-8 text-xs gap-1.5"
           >

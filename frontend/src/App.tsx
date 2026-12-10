@@ -10,6 +10,7 @@ import { AmbientBackground } from "./components/motion/AmbientBackground";
 import { Dashboard } from "./pages/Dashboard";
 import { BlueprintEditor } from "./pages/BlueprintEditor";
 import { Compare } from "./pages/Compare";
+import { Evaluate } from "./pages/Evaluate";
 import { Settings } from "./pages/Settings";
 import { Login } from "./pages/Login";
 import { SignUp } from "./pages/SignUp";
@@ -112,8 +113,12 @@ export const App: React.FC = () => {
               >
                 <Route index element={<Dashboard />} />
                 <Route path="editor" element={<BlueprintEditor />} />
-                <Route path="compare" element={<Compare />} />
+                <Route path="git-diff" element={<Compare />} />
+                <Route path="ai-evaluation" element={<Evaluate />} />
                 <Route path="settings" element={<Settings />} />
+                {/* Legacy redirects */}
+                <Route path="compare" element={<Navigate to="/git-diff" replace />} />
+                <Route path="evaluate" element={<Navigate to="/ai-evaluation" replace />} />
                 <Route
                   path="*"
                   element={

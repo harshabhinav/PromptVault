@@ -225,23 +225,36 @@ async function savePromptVersion(payload) {
 }
 
 
+// The only supported PromptVault frontend origin.
+const PV_WEB_ORIGIN = "http://localhost:3001";
+const PV_WEB_ORIGIN_ALT = "http://127.0.0.1:3001";
+
+function pvIsWebOrigin(url) {
+  if (!url) return false;
+  return (
+    url.startsWith(PV_WEB_ORIGIN + "/") ||
+    url.startsWith(PV_WEB_ORIGIN_ALT + "/") ||
+    url === PV_WEB_ORIGIN ||
+    url === PV_WEB_ORIGIN_ALT
+  );
+}
+
 async function openLoginTab() {
   return new Promise((resolve) => {
     if (typeof chrome !== "undefined" && chrome.tabs) {
       chrome.tabs.query({}, (tabs) => {
-        const existingTab = (tabs || []).find((t) =>
-          t.url && (t.url.includes("localhost:3000") || t.url.includes("127.0.0.1:3000"))
-        );
+        const existingTab = (tabs || []).find((t) => pvIsWebOrigin(t.url));
+        const target = PV_WEB_ORIGIN + "/login";
 
         if (existingTab && existingTab.id) {
-          chrome.tabs.update(existingTab.id, { url: "http://localhost:3000/login", active: true }, () => {
+          chrome.tabs.update(existingTab.id, { url: target, active: true }, () => {
             if (existingTab.windowId) {
               chrome.windows.update(existingTab.windowId, { focused: true });
             }
             resolve({ success: true, reused: true });
           });
         } else {
-          chrome.tabs.create({ url: "http://localhost:3000/login", active: true }, () => {
+          chrome.tabs.create({ url: target, active: true }, () => {
             resolve({ success: true, reused: false });
           });
         }

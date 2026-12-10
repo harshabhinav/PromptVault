@@ -1,6 +1,6 @@
 /**
  * PromptVault Token Bridge
- * Injected on localhost:3000 only.
+ * Injected on localhost:3001 / 127.0.0.1:3001 only.
  * Reads the JWT from localStorage and passes it to the extension.
  * Supports real-time login, logout, and account switches.
  */

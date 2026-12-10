@@ -370,30 +370,152 @@ export const playgroundApi = {
 
 
 export interface ApiKeyStatus {
-  has_openai_key: boolean;
-  has_anthropic_key: boolean;
-  has_gemini_key: boolean;
-  openai_masked: string | null;
-  anthropic_masked: string | null;
-  gemini_masked: string | null;
+  configured: boolean;
+  provider: string;
+  provider_label: string;
+  masked: string | null;
+  model: string;
+}
+
+export interface ConnectionTestResult {
+  connected: boolean;
+  message: string;
 }
 
 export const settingsApi = {
-  getApiKeys: async (): Promise<ApiKeyStatus> => {
-    const res = await api.get("/settings/api-keys");
+  getApiKey: async (): Promise<ApiKeyStatus> => {
+    const res = await api.get("/settings/api-key");
     return res.data;
   },
-  saveApiKeys: async (data: {
-    openai_key?: string;
-    anthropic_key?: string;
-    gemini_key?: string;
-  }): Promise<{ message: string }> => {
-    const res = await api.post("/settings/api-keys", data);
+  saveApiKey: async (apiKey: string): Promise<ApiKeyStatus> => {
+    const res = await api.post("/settings/api-key", { api_key: apiKey });
     return res.data;
   },
-  testConnection: async (provider: "anthropic" | "openai" | "gemini"): Promise<{ connected: boolean; message: string }> => {
-    const res = await api.post("/settings/api-keys/test", { provider });
+  deleteApiKey: async (): Promise<ApiKeyStatus> => {
+    const res = await api.delete("/settings/api-key");
     return res.data;
+  },
+  testConnection: async (): Promise<ConnectionTestResult> => {
+    const res = await api.post("/settings/api-key/test");
+    return res.data;
+  },
+};
+
+// ---------------- Evaluation Engine ----------------
+
+export interface EvaluationParameterScore {
+  parameter: string;
+  score: number;
+  explanation: string;
+  strengths: string[];
+  weaknesses: string[];
+}
+
+export interface EvaluationPromptReport {
+  label: "A" | "B";
+  overall_score: number;
+  parameter_scores: EvaluationParameterScore[];
+  strengths: string[];
+  weaknesses: string[];
+  improvement_suggestions: string[];
+}
+
+export interface EvaluationResponse {
+  id: number;
+  mode: "static" | "performance";
+  status: "pending" | "running" | "completed" | "failed";
+  provider: string | null;
+  judge_model: string | null;
+  completion_model: string | null;
+  parameters: string[];
+  weights: Record<string, number>;
+  winner: "A" | "B" | "tie" | null;
+  score_a: number | null;
+  score_b: number | null;
+  score_difference: number | null;
+  confidence: "low" | "medium" | "high" | null;
+  verdict: string | null;
+  prompt_a: EvaluationPromptReport | null;
+  prompt_b: EvaluationPromptReport | null;
+  test_inputs?: string[] | null;
+  outputs?: Record<string, string[]> | null;
+  version_a_id: number;
+  version_b_id: number;
+  blueprint_a_id: number | null;
+  blueprint_b_id: number | null;
+  created_at: string;
+  completed_at: string | null;
+  error_message?: string | null;
+}
+
+export interface EvaluationSummary {
+  id: number;
+  mode: "static" | "performance";
+  status: "pending" | "running" | "completed" | "failed";
+  winner: "A" | "B" | "tie" | null;
+  score_a: number | null;
+  score_b: number | null;
+  confidence: "low" | "medium" | "high" | null;
+  version_a_id: number;
+  version_b_id: number;
+  blueprint_a_id: number | null;
+  blueprint_b_id: number | null;
+  provider: string | null;
+  judge_model: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface EvaluationDefaults {
+  parameters: string[];
+  weights: Record<string, number>;
+}
+
+export interface EvaluationProviderStatus {
+  configured: boolean;
+  providers: string[];
+  judge_model: string;
+  completion_model: string;
+}
+
+export const evaluationApi = {
+  defaults: async (): Promise<EvaluationDefaults> => {
+    const res = await api.get("/evaluations/defaults");
+    return res.data;
+  },
+  providerStatus: async (): Promise<EvaluationProviderStatus> => {
+    const res = await api.get("/evaluations/provider-status");
+    return res.data;
+  },
+  runStatic: async (data: {
+    version_a_id: number;
+    version_b_id: number;
+    parameters?: string[];
+    weights?: Record<string, number>;
+  }): Promise<EvaluationResponse> => {
+    const res = await api.post("/evaluations/static", data);
+    return res.data;
+  },
+  runPerformance: async (data: {
+    version_a_id: number;
+    version_b_id: number;
+    test_inputs: string[];
+    parameters?: string[];
+    weights?: Record<string, number>;
+  }): Promise<EvaluationResponse> => {
+    const res = await api.post("/evaluations/performance", data);
+    return res.data;
+  },
+  list: async (): Promise<EvaluationSummary[]> => {
+    const res = await api.get("/evaluations");
+    return res.data;
+  },
+  get: async (id: number): Promise<EvaluationResponse> => {
+    const res = await api.get(`/evaluations/${id}`);
+    return res.data;
+  },
+  delete: async (id: number): Promise<void> => {
+    await api.delete(`/evaluations/${id}`);
   },
 };
 

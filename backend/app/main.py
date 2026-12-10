@@ -20,6 +20,7 @@ from app.routes.playground import router as playground_router
 from app.routes.settings import router as settings_router
 from app.routes.auth import router as auth_router
 from app.routes.extension import router as extension_router
+from app.routes.evaluation import router as evaluation_router
 
 app = FastAPI(
     title="PromptVault REST API",
@@ -69,6 +70,8 @@ app.include_router(dashboard_router, prefix="/api")
 app.include_router(playground_router, prefix="/api")
 app.include_router(extension_router, prefix="/api")
 app.include_router(extension_router)
+app.include_router(evaluation_router, prefix="/api")
+app.include_router(settings_router, prefix="/api")
 
 from app.routes.extension import quick_save_prompt, QuickSaveResponse
 app.post("/quick-save", response_model=QuickSaveResponse, status_code=status.HTTP_201_CREATED)(quick_save_prompt)

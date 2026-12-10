@@ -2,9 +2,9 @@ import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
-import { 
-  LayoutDashboard, FileCode, Settings, Sun, Moon, Sparkles, 
-  Terminal, Activity, Layers, Search, Command, X, ChevronRight, CornerDownLeft, Menu, LogOut, UserCheck
+import {
+  LayoutDashboard, FileCode, Settings, Sun, Moon,
+  Activity, Search, Command, X, ChevronRight, CornerDownLeft, Menu, LogOut, UserCheck, Scale, GitCompare
 } from "lucide-react";
 import { blueprintApi, Blueprint } from "../services/api";
 import { Button } from "./ui/Button";
@@ -144,15 +144,17 @@ export const Layout: React.FC = () => {
 
   const menuItems = [
     { name: "Dashboard", path: "/", icon: LayoutDashboard },
-    { name: "Compare Versions", path: "/compare", icon: Layers },
+    { name: "Git Diff", path: "/git-diff", icon: GitCompare },
+    { name: "AI Evaluation", path: "/ai-evaluation", icon: Scale },
     { name: "Settings", path: "/settings", icon: Settings },
   ];
 
   // Filter commands and blueprints
   const standardCommands = [
     { name: "Go to Dashboard", action: () => navigate("/"), shortcut: "G D" },
-    { name: "Go to Compare Page", action: () => navigate("/compare"), shortcut: "G C" },
-    { name: "Go to Settings Page", action: () => navigate("/settings"), shortcut: "G S" },
+    { name: "Go to Git Diff", action: () => navigate("/git-diff"), shortcut: "G G" },
+    { name: "Go to AI Evaluation", action: () => navigate("/ai-evaluation"), shortcut: "G A" },
+    { name: "Go to Settings", action: () => navigate("/settings"), shortcut: "G S" },
     { name: "Toggle Theme Mode", action: () => toggleTheme(), shortcut: "T T" },
   ];
 
@@ -424,7 +426,13 @@ export const Layout: React.FC = () => {
             <span className="text-muted-foreground font-semibold uppercase tracking-wider">PromptVault</span>
             <span className="text-muted-foreground/50">/</span>
             <span className="font-semibold text-foreground uppercase tracking-wider">
-              {location.pathname === "/" ? "Dashboard" : location.pathname.substring(1).replace("-", " ")}
+              {location.pathname === "/"
+                ? "Dashboard"
+                : location.pathname === "/git-diff"
+                ? "Git Diff"
+                : location.pathname === "/ai-evaluation"
+                ? "AI Evaluation"
+                : location.pathname.substring(1).replace(/-/g, " ")}
             </span>
           </div>
           <div className="flex items-center gap-3">

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+﻿import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -165,7 +165,7 @@ export const Dashboard: React.FC = () => {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  // Queries — Strictly gated on authentication state
+  // Queries â€” Strictly gated on authentication state
   const { data: blueprints = [], isLoading: isLoadingBlueprints, isError } = useQuery<Blueprint[]>({
     queryKey: ["blueprints"],
     queryFn: blueprintApi.list,
@@ -184,7 +184,7 @@ export const Dashboard: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["comparison-history"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] });
       setShowClearHistoryConfirm(false);
-      triggerToast("✓ Comparison history cleared");
+      triggerToast("âœ“ Comparison history cleared");
     },
     onError: (err: any) => {
       triggerToast(err?.response?.data?.detail || "Failed to clear comparison history");
@@ -469,7 +469,7 @@ export const Dashboard: React.FC = () => {
     }
   };
 
-  // ── Strict Authentication Protection Gate ────────────────────────────────────
+  // â”€â”€ Strict Authentication Protection Gate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   if (authLoading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh] select-none">
@@ -593,7 +593,7 @@ export const Dashboard: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="text-sm font-extrabold text-emerald-400 tracking-tight flex items-center gap-2">
-                      ✓ You're all set!
+                      âœ“ You're all set!
                     </h3>
                     <p className="text-xs text-purple-200/80 mt-1 max-w-xl leading-relaxed">
                       PromptVault is connected and ready. Save your prompts directly from ChatGPT, Claude, Gemini and more.
@@ -801,10 +801,10 @@ export const Dashboard: React.FC = () => {
                   {/* Lightweight Contextual Summary Line */}
                   <div className="text-[11px] font-medium text-muted-foreground/80 font-mono select-none flex items-center gap-1.5 pb-1">
                     <Layers className="h-3.5 w-3.5 text-indigo-400/80 shrink-0" strokeWidth={2} />
-                    <span>Blueprints • Total: {filteredBlueprints.length}</span>
+                    <span>Blueprints â€¢ Total: {filteredBlueprints.length}</span>
                   </div>
 
-                  {/* ⭐ Pinned Blueprints Collapsible Section — only shown when at least 1 blueprint is pinned */}
+                  {/* â­ Pinned Blueprints Collapsible Section â€” only shown when at least 1 blueprint is pinned */}
                   {pinnedBlueprints.length > 0 && (
                   <div className="space-y-3 font-sans select-none">
                     <div 
@@ -958,10 +958,10 @@ export const Dashboard: React.FC = () => {
                                         className="h-7 text-[11px] px-3 font-bold bg-secondary/40 hover:bg-secondary/80 text-foreground border-border/60 hover:border-border transition-all hover:-translate-y-0.5 active:translate-y-0"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          navigate(`/compare?id=${bp.id}`);
+                                          navigate(`/git-diff?id=${bp.id}`);
                                         }}
                                       >
-                                        Compare →
+                                        Compare â†’
                                       </Button>
                                     </div>
                                   </Card>
@@ -1039,10 +1039,10 @@ export const Dashboard: React.FC = () => {
                                         className="h-7 text-[11px] px-3 font-bold bg-secondary/40 hover:bg-secondary/80 text-foreground border-border/60 hover:border-border transition-all hover:-translate-y-0.5 active:translate-y-0"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          navigate(`/compare?id=${bp.id}`);
+                                          navigate(`/git-diff?id=${bp.id}`);
                                         }}
                                       >
-                                        Compare →
+                                        Compare â†’
                                       </Button>
                                       <button
                                         onClick={(e) => handleDeleteBlueprint(e, bp.id, bp.name)}
@@ -1067,7 +1067,7 @@ export const Dashboard: React.FC = () => {
                   </div>
                   )}
 
-                  {/* 📁 Other Blueprints Section */}
+                  {/* ðŸ“ Other Blueprints Section */}
                   <div className="space-y-3 pt-2 font-sans select-none">
                     <div className="flex items-center justify-between border-b border-border/40 pb-2">
                       <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
@@ -1186,10 +1186,10 @@ export const Dashboard: React.FC = () => {
                                   className="h-7 text-[11px] px-3 font-bold bg-secondary/40 hover:bg-secondary/80 text-foreground border-border/60 hover:border-border transition-all hover:-translate-y-0.5 active:translate-y-0"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    navigate(`/compare?id=${bp.id}`);
+                                    navigate(`/git-diff?id=${bp.id}`);
                                   }}
                                 >
-                                  Compare →
+                                  Compare â†’
                                 </Button>
                               </div>
                             </Card>
@@ -1264,10 +1264,10 @@ export const Dashboard: React.FC = () => {
                                   className="h-7 text-[11px] px-3 font-bold bg-secondary/40 hover:bg-secondary/80 text-foreground border-border/60 hover:border-border transition-all hover:-translate-y-0.5 active:translate-y-0"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    navigate(`/compare?id=${bp.id}`);
+                                    navigate(`/git-diff?id=${bp.id}`);
                                   }}
                                 >
-                                  Compare →
+                                  Compare â†’
                                 </Button>
                                 <button
                                   onClick={(e) => handleDeleteBlueprint(e, bp.id, bp.name)}
@@ -1649,7 +1649,7 @@ export const Dashboard: React.FC = () => {
               <div className="space-y-2 text-xs text-muted-foreground leading-relaxed">
                 <p className="text-foreground font-medium">Remove this entry from Recent Platform Activity?</p>
                 <p className="bg-secondary/20 border border-border/50 p-2.5 rounded-lg text-[11px]">
-                  <span className="font-semibold text-foreground/90">{activityToDelete.event_type}</span> — {activityToDelete.description}
+                  <span className="font-semibold text-foreground/90">{activityToDelete.event_type}</span> â€” {activityToDelete.description}
                 </p>
                 <p className="text-[11px]">Only this log entry is removed. Your blueprints, versions and comparisons are not affected.</p>
               </div>
@@ -1759,7 +1759,7 @@ export const Dashboard: React.FC = () => {
         errorMessage={deleteMutation.isError ? (deleteMutation.error as any)?.response?.data?.detail || "Failed to delete blueprint" : null}
       />
 
-      {/* ── Comparison History Modal ───────────────────────────────── */}
+      {/* â”€â”€ Comparison History Modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       <AnimatePresence>
         {showCompHistoryModal && (
           <div 
@@ -1822,7 +1822,7 @@ export const Dashboard: React.FC = () => {
                       <div className="space-y-1 min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-[11px] font-mono font-black text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded border border-sky-500/20">
-                            {item.version_a_label} → {item.version_b_label}
+                            {item.version_a_label} â†’ {item.version_b_label}
                           </span>
                           {item.comparison_type === "git_diff" && (
                             <span className="text-[10px] font-bold text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 flex items-center gap-1">
@@ -1845,10 +1845,10 @@ export const Dashboard: React.FC = () => {
                         className="h-7 text-[10px] px-2.5 font-bold hover:bg-secondary/60 shrink-0"
                         onClick={() => {
                           setShowCompHistoryModal(false);
-                          navigate(`/compare?id=${item.blueprint_id}`);
+                          navigate(`/git-diff?id=${item.blueprint_id}`);
                         }}
                       >
-                        View →
+                        View â†’
                       </Button>
                     </div>
                   ))
@@ -1874,7 +1874,7 @@ export const Dashboard: React.FC = () => {
         )}
       </AnimatePresence>
 
-      {/* ── Clear History Confirmation Dialog ─────────────────────────────── */}
+      {/* â”€â”€ Clear History Confirmation Dialog â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       <AnimatePresence>
         {showClearHistoryConfirm && (
           <div 

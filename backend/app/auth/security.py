@@ -1,13 +1,22 @@
+import os
+import time
 from datetime import datetime, timedelta
 from typing import Optional
 from dataclasses import dataclass
 from fastapi import Security, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import bcrypt
+import httpx
 from jose import JWTError, jwt
 from app.config.settings import settings
 
 security = HTTPBearer(auto_error=False)
+
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json" if SUPABASE_URL else None
+_JWKS_CACHE: dict = {"keys": None, "fetched_at": 0.0}
+_JWKS_TTL_SECONDS = 600
+
 
 @dataclass
 class AuthenticatedUser:
@@ -15,10 +24,12 @@ class AuthenticatedUser:
     email: str
     full_name: Optional[str] = None
 
+
 def hash_password(password: str) -> str:
     pwd_bytes = password.encode('utf-8')[:72]
     salt = bcrypt.gensalt()
     return bcrypt.hashpw(pwd_bytes, salt).decode('utf-8')
+
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
@@ -27,6 +38,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return bcrypt.checkpw(pwd_bytes, hash_bytes)
     except Exception:
         return False
+
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
@@ -38,12 +50,64 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
     return encoded_jwt
 
+
+def _fetch_jwks() -> list:
+    if not JWKS_URL:
+        return []
+    now = time.time()
+    if _JWKS_CACHE["keys"] is not None and now - _JWKS_CACHE["fetched_at"] < _JWKS_TTL_SECONDS:
+        return _JWKS_CACHE["keys"]
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            r = client.get(JWKS_URL)
+            r.raise_for_status()
+            keys = r.json().get("keys", [])
+            _JWKS_CACHE["keys"] = keys
+            _JWKS_CACHE["fetched_at"] = now
+            return keys
+    except Exception:
+        return _JWKS_CACHE["keys"] or []
+
+
+def _jwk_for_kid(kid: Optional[str]) -> Optional[dict]:
+    keys = _fetch_jwks()
+    if not keys:
+        return None
+    if kid:
+        for k in keys:
+            if k.get("kid") == kid:
+                return k
+    if len(keys) == 1:
+        return keys[0]
+    return None
+
+
+def _decode_token(token: str) -> dict:
+    try:
+        header = jwt.get_unverified_header(token)
+    except Exception as e:
+        raise JWTError(f"Malformed token header: {e}")
+
+    alg = header.get("alg") or settings.JWT_ALGORITHM
+    kid = header.get("kid")
+
+    if alg in ("ES256", "ES384", "ES512", "RS256", "RS384", "RS512"):
+        key = _jwk_for_kid(kid)
+        if not key:
+            raise JWTError("No JWKS key found for token kid")
+        return jwt.decode(token, key, algorithms=[alg], options={"verify_aud": False})
+
+    return jwt.decode(
+        token,
+        settings.JWT_SECRET,
+        algorithms=[settings.JWT_ALGORITHM],
+        options={"verify_aud": False},
+    )
+
+
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Security(security)
 ) -> AuthenticatedUser:
-    """
-    Extracts and validates backend JWT token from Authorization header.
-    """
     if not credentials or not credentials.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -53,16 +117,17 @@ def get_current_user(
 
     token = credentials.credentials
     try:
-        payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
+        payload = _decode_token(token)
         user_id = payload.get("sub") or payload.get("user_id")
         email = payload.get("email") or "user@promptvault.io"
-        name = payload.get("name") or email.split("@")[0]
+        meta = payload.get("user_metadata") or {}
+        name = meta.get("full_name") or meta.get("name") or payload.get("name") or email.split("@")[0]
 
         if user_id:
             return AuthenticatedUser(
                 id=str(user_id),
                 email=str(email),
-                full_name=str(name)
+                full_name=str(name),
             )
     except Exception:
         pass

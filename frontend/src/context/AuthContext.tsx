@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import api from "../services/api";
+import type { Session, User } from "@supabase/supabase-js";
+import { supabase } from "../lib/supabase";
 
 export interface UserProfile {
   id: string;
@@ -32,178 +33,100 @@ const USER_KEY = "promptvault_user";
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const toProfile = (u: User | null): UserProfile | null => {
+  if (!u) return null;
+  const fullName =
+    (u.user_metadata?.full_name as string | undefined) ||
+    (u.user_metadata?.name as string | undefined);
+  const email = u.email || "";
+  return {
+    id: u.id,
+    email,
+    name: fullName,
+    user_metadata: { full_name: fullName || (email ? email.split("@")[0] : "") },
+  };
+};
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
-  // Helper to persist auth session in state & localStorage
-  const setAuthSession = (jwtToken: string, userObj: UserProfile) => {
-    localStorage.setItem(TOKEN_KEY, jwtToken);
-    localStorage.setItem(USER_KEY, JSON.stringify(userObj));
-    setToken(jwtToken);
-    setUser({
-      ...userObj,
-      user_metadata: { full_name: userObj.name || userObj.user_metadata?.full_name || userObj.email.split("@")[0] }
-    });
-    setSession({ access_token: jwtToken });
-    setLoading(false);
-  };
-
-  // Helper to clear auth session cleanly
-  const clearAuthSession = () => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    localStorage.removeItem("promptvault_dev_session");
-    
-    // Also clear sessionStorage just in case it was somehow used
-    sessionStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(USER_KEY);
-    sessionStorage.removeItem("promptvault_welcome_shown");
-    
-    // Clear cookies if they were used for auth
-    document.cookie = "promptvault_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-    
-    try {
-      document.documentElement.setAttribute("data-pv-extension-connected", "false");
-      (window as any).__pvExtensionConnected = false;
-      window.dispatchEvent(new CustomEvent("pv-extension-status", {
-        detail: { installed: true, connected: false }
-      }));
-    } catch (e) {}
-
-    setToken(null);
-    setUser(null);
-    setSession(null);
-    setLoading(false);
+  const applySession = (s: Session | null) => {
+    if (s) {
+      const profile = toProfile(s.user);
+      setToken(s.access_token);
+      setSession({ access_token: s.access_token });
+      setUser(profile);
+      localStorage.setItem(TOKEN_KEY, s.access_token);
+      if (profile) localStorage.setItem(USER_KEY, JSON.stringify(profile));
+    } else {
+      setToken(null);
+      setSession(null);
+      setUser(null);
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+    }
   };
 
   useEffect(() => {
-    // 1. Initial hydration from localStorage on app load / page refresh
-    const storedToken = localStorage.getItem(TOKEN_KEY);
-    const storedUser = localStorage.getItem(USER_KEY);
-
-    if (storedToken && storedUser) {
-      try {
-        const parsedUser = JSON.parse(storedUser);
-        setToken(storedToken);
-        setUser({
-          ...parsedUser,
-          user_metadata: { full_name: parsedUser.name || parsedUser.user_metadata?.full_name || parsedUser.email.split("@")[0] }
-        });
-        setSession({ access_token: storedToken });
-        setLoading(false);
-
-        // Verify token in background with /api/me
-        api.get("/me").then((res) => {
-          if (res.data) {
-            const updatedUser = {
-              id: res.data.id,
-              email: res.data.email,
-              name: res.data.name,
-              user_metadata: { full_name: res.data.name }
-            };
-            localStorage.setItem(USER_KEY, JSON.stringify(updatedUser));
-            setUser(updatedUser);
-          }
-        }).catch((err) => {
-          if (err.response && err.response.status === 401) {
-            console.warn("Saved token is no longer valid. Clearing session.");
-            clearAuthSession();
-          }
-        });
-        return;
-      } catch (e) {
-        clearAuthSession();
-        return;
-      }
-    }
-
-    setLoading(false);
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      applySession(data.session);
+      setLoading(false);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
+      if (!active) return;
+      applySession(s);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   const signInWithEmail = async (email: string, password: string) => {
     if (!email || !password) {
       return { error: new Error("Email and password are required.") };
     }
-
-    try {
-      const response = await api.post("/login", { email, password });
-      const data = response.data;
-
-      if (data.access_token && data.user) {
-        setAuthSession(data.access_token, data.user);
-        return { error: null };
-      }
-      return { error: new Error("Invalid response format from server.") };
-    } catch (err: any) {
-      const message = err.response?.data?.detail || err.message || "Login failed. Please check your credentials.";
-      return { error: new Error(message) };
-    }
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) return { error: new Error(error.message) };
+    return { error: null };
   };
 
   const signUp = async (fullName: string, email: string, password: string) => {
     if (!fullName || !email || !password) {
       return { error: new Error("All fields are required.") };
     }
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName } },
+    });
+    if (error) return { error: new Error(error.message) };
 
-    try {
-      const response = await api.post("/auth/signup", {
-        name: fullName,
-        email,
-        password
-      });
-      return { 
-        error: null, 
-        requires_verification: true,
-        message: response.data?.message || "Account created! Please check your email for the verification link."
-      };
-    } catch (err: any) {
-      const detail = err.response?.data?.detail || err.message || "Registration failed. Please try again.";
-      return { error: new Error(detail) };
+    if (!data.session) {
+      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+      if (signInError) return { error: new Error(signInError.message) };
     }
+    return { error: null, requires_verification: false };
   };
 
-  const resendVerification = async (email: string) => {
-    if (!email) {
-      return { error: new Error("Email address is required.") };
-    }
-
-    try {
-      const response = await api.post("/auth/resend-verification", { email });
-      return {
-        error: null,
-        message: response.data?.message || "Verification link sent! Please check your inbox."
-      };
-    } catch (err: any) {
-      const detail = err.response?.data?.detail || err.message || "Unable to resend verification email.";
-      return { error: new Error(detail) };
-    }
+  const resendVerification = async (_email: string) => {
+    return { error: null, message: "Email verification is disabled." };
   };
 
   const signInWithGoogle = async () => {
-    try {
-      const mockEmail = "user@promptvault.io";
-      const mockName = "Google User";
-      const response = await api.post("/auth/google", { id_token: "mock_google_token" });
-      if (response.data?.access_token) {
-        setAuthSession(response.data.access_token, response.data.user || { id: "google_1", email: mockEmail, name: mockName });
-        return { error: null };
-      }
-      return { error: null };
-    } catch (err: any) {
-      return { error: new Error("Google Sign-In failed.") };
-    }
+    return { error: new Error("Google sign-in is not enabled in testing mode. Use email and password.") };
   };
 
   const signOut = async () => {
-    try {
-      await api.post("/logout");
-    } catch (e) {
-      // ignore network errors on logout
-    }
-    clearAuthSession();
+    const { error } = await supabase.auth.signOut();
+    applySession(null);
+    if (error) return { error: new Error(error.message) };
     return { error: null };
   };
 
@@ -234,4 +157,3 @@ export const useAuth = (): AuthContextType => {
   }
   return context;
 };
-

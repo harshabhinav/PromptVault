@@ -229,6 +229,24 @@
   }
 }
 
+/* ── Smooth-scroll (Lenis) — active only on the landing page ─────────────── */
+html.lenis-active,
+html.lenis-active body {
+  height: auto;
+}
+html.lenis-active {
+  scroll-behavior: auto;
+}
+html.lenis-active.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+html.lenis-active.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+html.lenis-active.lenis-stopped {
+  overflow: hidden;
+}
+
 /* ══════════════════════════════════════════════════════════════════════════
    Obsidian / Aurora Glass layer (dark theme)
    ══════════════════════════════════════════════════════════════════════════ */
