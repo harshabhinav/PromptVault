@@ -203,11 +203,12 @@ export const Layout: React.FC = () => {
         )}
       </AnimatePresence>
 
-      {/* Sidebar */}
+      {/* Sidebar — z-30 so floating menus (user popover, logout) stay above the
+          main content area, which paints after the sidebar in DOM order. */}
       <aside
         {...(isMobile && !mobileNavOpen ? ({ inert: "" } as Record<string, string>) : {})}
-        className={`border-r border-border/70 bg-card/60 backdrop-blur-2xl flex flex-col justify-between z-10 shrink-0 select-none transition-all duration-300 ${
-          collapsed ? "w-16" : "w-64"
+        className={`border-r border-border/70 bg-card/60 backdrop-blur-2xl flex flex-col justify-between z-30 shrink-0 select-none transition-all duration-300 ${
+          collapsed ? "w-16 overflow-visible" : "w-64"
         } max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:bg-card/95 max-md:shadow-2xl ${
           mobileNavOpen ? "" : "max-md:-translate-x-full"
         }`}
@@ -317,7 +318,10 @@ export const Layout: React.FC = () => {
               </button>
             )}
 
-            {/* User Profile Popover / Quick Menu */}
+            {/* User Profile Popover / Quick Menu.
+                Expanded sidebar: opens upward from the avatar row.
+                Collapsed sidebar: opens to the right of the narrow avatar
+                so it isn't clipped by the 64px-wide rail. */}
             <AnimatePresence>
               {showUserPopover && (
                 <>
@@ -327,7 +331,11 @@ export const Layout: React.FC = () => {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 4, scale: 0.95 }}
                     transition={{ duration: 0.12 }}
-                    className="absolute bottom-full left-0 mb-2 w-56 bg-card/90 backdrop-blur-2xl border border-border/80 rounded-2xl p-1.5 shadow-2xl z-50 divide-y divide-border/40 font-sans"
+                    className={`absolute w-56 bg-popover/95 dark:bg-card/90 backdrop-blur-2xl border border-border rounded-2xl p-1.5 shadow-2xl z-50 divide-y divide-border/40 font-sans ${
+                      collapsed
+                        ? "bottom-0 left-full ml-3"
+                        : "bottom-full left-0 mb-2"
+                    }`}
                   >
                     <div className="p-2.5 space-y-1">
                       <div className="text-xs font-bold text-foreground truncate">{userDisplayName}</div>
