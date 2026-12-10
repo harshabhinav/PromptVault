@@ -12,8 +12,15 @@
     }
   },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": { "service": "backend"  } },
-    { "source": "/health",   "destination": { "service": "backend"  } },
-    { "source": "/(.*)",     "destination": { "service": "frontend" } }
+    { "source": "/api/(.*)", "destination": { "service": "backend" } },
+    { "source": "/health",   "destination": { "service": "backend" } },
+
+    { "source": "/assets/(.*)",          "destination": { "service": "frontend" } },
+    { "source": "/favicon.ico",          "destination": { "service": "frontend" } },
+    { "source": "/pv-logo.png",          "destination": { "service": "frontend" } },
+    { "source": "/pv-logo-loop.mp4",     "destination": { "service": "frontend" } },
+    { "source": "/robots.txt",           "destination": { "service": "frontend" } },
+
+    { "source": "/(.*)", "destination": { "service": "frontend", "path": "/" } }
   ]
 }

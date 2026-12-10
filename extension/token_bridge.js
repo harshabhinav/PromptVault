@@ -1,6 +1,8 @@
 /**
  * PromptVault Token Bridge
- * Injected on localhost:3001 / 127.0.0.1:3001 only.
+ * Injected on the deployed site (promptvault-sigma-one.vercel.app) and local dev
+ * (localhost:3001 / 127.0.0.1:3001). Updates the content_scripts matches in
+ * manifest.json when deploying to a new domain.
  * Reads the JWT from localStorage and passes it to the extension.
  * Supports real-time login, logout, and account switches.
  */

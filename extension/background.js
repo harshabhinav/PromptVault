@@ -5,7 +5,7 @@
 
 console.log("[PromptVault] Extension initialized");
 
-const DEFAULT_API_BASE = "http://localhost:8000/api";
+const DEFAULT_API_BASE = "https://promptvault-sigma-one.vercel.app/api";
 
 // ── Storage Helpers ───────────────────────────────────────────────────────────
 
@@ -225,17 +225,20 @@ async function savePromptVersion(payload) {
 }
 
 
-// The only supported PromptVault frontend origin.
-const PV_WEB_ORIGIN = "http://localhost:3001";
-const PV_WEB_ORIGIN_ALT = "http://127.0.0.1:3001";
+// The supported PromptVault frontend origins — production first, local dev fallbacks.
+const PV_WEB_ORIGIN = "https://promptvault-sigma-one.vercel.app";
+const PV_WEB_ORIGIN_ALT = "http://localhost:3001";
+const PV_WEB_ORIGIN_ALT2 = "http://127.0.0.1:3001";
 
 function pvIsWebOrigin(url) {
   if (!url) return false;
   return (
     url.startsWith(PV_WEB_ORIGIN + "/") ||
     url.startsWith(PV_WEB_ORIGIN_ALT + "/") ||
+    url.startsWith(PV_WEB_ORIGIN_ALT2 + "/") ||
     url === PV_WEB_ORIGIN ||
-    url === PV_WEB_ORIGIN_ALT
+    url === PV_WEB_ORIGIN_ALT ||
+    url === PV_WEB_ORIGIN_ALT2
   );
 }
 

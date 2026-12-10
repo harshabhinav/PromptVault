@@ -1,6 +1,6 @@
 "use strict";
 
-const DEFAULT_API_BASE = "http://localhost:8000/api";
+const DEFAULT_API_BASE = "https://promptvault-sigma-one.vercel.app/api";
 
 const apiBaseInput = document.getElementById("api-base");
 const statusMsg = document.getElementById("status-msg");
