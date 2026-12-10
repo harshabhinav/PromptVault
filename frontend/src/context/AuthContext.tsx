@@ -105,6 +105,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (m.includes("password should be at least")) {
       return "Password must be at least 6 characters long.";
     }
+    if (m.includes("email rate limit")) {
+      return "The sign-up email service has hit its hourly limit. Try again in about an hour, or contact the admin.";
+    }
     if (m.includes("rate limit") || m.includes("too many requests")) {
       return "Too many attempts. Wait a minute and try again.";
     }
