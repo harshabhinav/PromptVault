@@ -187,18 +187,27 @@ export const Login: React.FC<{ initialMode?: "signin" | "signup" }> = ({ initial
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    const { error } = await signUp(fullName, email, password);
+    const { error, requires_verification, message } = await signUp(fullName, email, password);
     setLoading(false);
 
     if (error) {
       setErrorMessage(error.message || "Failed to create account.");
-    } else {
-      setFullName("");
-      setEmail("");
-      setPassword("");
-      setConfirmPassword("");
-      await navigateToDashboardWithTransition();
+      return;
     }
+
+    setFullName("");
+    setPassword("");
+    setConfirmPassword("");
+
+    if (requires_verification) {
+      // Keep email on screen so the "check your inbox" copy reads naturally.
+      setSuccessMessage(message || "Check your email for a confirmation link to activate your account.");
+      switchAuthMode("check_email");
+      return;
+    }
+
+    setEmail("");
+    await navigateToDashboardWithTransition();
   };
 
   const handleResendVerification = async () => {

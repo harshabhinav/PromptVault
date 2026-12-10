@@ -47,10 +47,18 @@ export const SignUp: React.FC = () => {
 
     if (error) {
       setErrorMessage(error.message || "Failed to create account.");
-    } else if (requires_verification) {
+      return;
+    }
+
+    if (requires_verification) {
       setIsSubmitted(true);
       setSuccessNotice(message || "We've sent a verification link to your email.");
+      return;
     }
+
+    // Email confirmation is OFF in Supabase, so the signUp already put us into
+    // a signed-in state via onAuthStateChange. Drop the user into the app.
+    navigate("/", { replace: true });
   };
 
   const handleResend = async () => {

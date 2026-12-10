@@ -88,39 +88,120 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
+  // Supabase returns raw backend strings ("Invalid login credentials",
+  // "Email not confirmed", "User already registered"…). Translate the common
+  // ones into something that tells the user what to actually do.
+  const friendlyAuthError = (raw: string): string => {
+    const m = (raw || "").toLowerCase();
+    if (m.includes("invalid login credentials")) {
+      return "Wrong email or password. Check them and try again.";
+    }
+    if (m.includes("email not confirmed")) {
+      return "Your email isn't verified yet — check your inbox for the confirmation link.";
+    }
+    if (m.includes("user already registered") || m.includes("already been registered")) {
+      return "An account with that email already exists. Try signing in instead.";
+    }
+    if (m.includes("password should be at least")) {
+      return "Password must be at least 6 characters long.";
+    }
+    if (m.includes("rate limit") || m.includes("too many requests")) {
+      return "Too many attempts. Wait a minute and try again.";
+    }
+    if (m.includes("invalid email")) {
+      return "That doesn't look like a valid email address.";
+    }
+    if (m.includes("signup is disabled") || m.includes("signups not allowed")) {
+      return "New sign-ups are temporarily disabled on this workspace.";
+    }
+    if (m.includes("failed to fetch") || m.includes("networkerror")) {
+      return "Can't reach the auth server. Check your internet and try again.";
+    }
+    return raw || "Authentication failed. Try again.";
+  };
+
   const signInWithEmail = async (email: string, password: string) => {
-    if (!email || !password) {
+    const e = email.trim().toLowerCase();
+    if (!e || !password) {
       return { error: new Error("Email and password are required.") };
     }
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { error: new Error(error.message) };
+    const { error } = await supabase.auth.signInWithPassword({ email: e, password });
+    if (error) return { error: new Error(friendlyAuthError(error.message)) };
     return { error: null };
   };
 
   const signUp = async (fullName: string, email: string, password: string) => {
-    if (!fullName || !email || !password) {
+    const name = fullName.trim();
+    const e = email.trim().toLowerCase();
+    if (!name || !e || !password) {
       return { error: new Error("All fields are required.") };
     }
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { full_name: fullName } },
-    });
-    if (error) return { error: new Error(error.message) };
-
-    if (!data.session) {
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-      if (signInError) return { error: new Error(signInError.message) };
+    if (password.length < 6) {
+      return { error: new Error("Password must be at least 6 characters long.") };
     }
-    return { error: null, requires_verification: false };
+
+    // Tell Supabase where to send the user back after they click the
+    // confirmation link, in case email confirmation is enabled on the project.
+    const redirectTo = `${window.location.origin}/login`;
+
+    const { data, error } = await supabase.auth.signUp({
+      email: e,
+      password,
+      options: {
+        data: { full_name: name },
+        emailRedirectTo: redirectTo,
+      },
+    });
+    if (error) return { error: new Error(friendlyAuthError(error.message)) };
+
+    // Project has email confirmation OFF: Supabase returns a session right away
+    // and onAuthStateChange has already logged us in. Done.
+    if (data.session) {
+      return { error: null, requires_verification: false };
+    }
+
+    // Project has email confirmation ON: no session, user must click the link
+    // in the email before we can sign them in. Do NOT try to signInWithPassword
+    // here — it will just fail with "Email not confirmed" and look like signup
+    // itself failed.
+    return {
+      error: null,
+      requires_verification: true,
+      message: "Check your email for a confirmation link to activate your account.",
+    };
   };
 
-  const resendVerification = async (_email: string) => {
-    return { error: null, message: "Email verification is disabled." };
+  const resendVerification = async (email: string) => {
+    const e = email.trim().toLowerCase();
+    if (!e) {
+      return { error: new Error("Enter your email first.") };
+    }
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: e,
+      options: { emailRedirectTo: `${window.location.origin}/login` },
+    });
+    if (error) return { error: new Error(friendlyAuthError(error.message)) };
+    return { error: null, message: "A fresh confirmation link is on its way." };
   };
 
   const signInWithGoogle = async () => {
-    return { error: new Error("Google sign-in is not enabled in testing mode. Use email and password.") };
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/` },
+    });
+    if (error) {
+      const m = error.message.toLowerCase();
+      if (m.includes("provider is not enabled")) {
+        return {
+          error: new Error(
+            "Google sign-in isn't enabled on the Supabase project. Use email and password for now."
+          ),
+        };
+      }
+      return { error: new Error(friendlyAuthError(error.message)) };
+    }
+    return { error: null };
   };
 
   const signOut = async () => {
