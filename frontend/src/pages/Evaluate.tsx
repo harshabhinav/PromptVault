@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
@@ -66,6 +66,20 @@ export const Evaluate: React.FC = () => {
   const [selectedParams, setSelectedParams] = useState<Set<string>>(new Set());
   const [latest, setLatest] = useState<EvaluationResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+
+  // After a fresh evaluation lands (runMutation sets `latest`), scroll the
+  // results panel into view. Keyed on `latest.id` so that opening an older
+  // evaluation from the History list also scrolls to the panel.
+  useEffect(() => {
+    if (!latest) return;
+    const node = resultsRef.current;
+    if (!node) return;
+    const id = window.setTimeout(() => {
+      node.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+    return () => window.clearTimeout(id);
+  }, [latest?.id]);
 
   useEffect(() => {
     if (defaults?.parameters?.length && selectedParams.size === 0) {
@@ -471,9 +485,11 @@ export const Evaluate: React.FC = () => {
           </div>
 
           {/* Results */}
-          <AnimatePresence mode="wait">
-            {latest && <ResultsPanel key={latest.id} data={latest} />}
-          </AnimatePresence>
+          <div ref={resultsRef} className="scroll-mt-6">
+            <AnimatePresence mode="wait">
+              {latest && <ResultsPanel key={latest.id} data={latest} />}
+            </AnimatePresence>
+          </div>
         </div>
 
         {/* History */}
