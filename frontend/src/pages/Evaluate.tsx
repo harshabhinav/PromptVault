@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -38,6 +38,24 @@ const scoreTone = (a: number | null | undefined, b: number | null | undefined, s
 export const Evaluate: React.FC = () => {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Deep-link hydration: the Git Diff page hands off a comparison via
+  //   /ai-evaluation?blueprintA=<id>&versionA=<id>&blueprintB=<id>&versionB=<id>
+  // Parse once per mount so the user only has to click Evaluate.
+  const urlHydration = useMemo(() => {
+    const read = (key: string) => {
+      const v = parseInt(searchParams.get(key) || "", 10);
+      return Number.isFinite(v) ? v : null;
+    };
+    return {
+      blueprintA: read("blueprintA"),
+      versionA: read("versionA"),
+      blueprintB: read("blueprintB"),
+      versionB: read("versionB"),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const { data: blueprints = [] } = useQuery<Blueprint[]>({
     queryKey: ["blueprints"],
@@ -58,10 +76,10 @@ export const Evaluate: React.FC = () => {
   });
 
   const [mode, setMode] = useState<Mode>("static");
-  const [blueprintAId, setBlueprintAId] = useState<number | "">("");
-  const [blueprintBId, setBlueprintBId] = useState<number | "">("");
-  const [versionAId, setVersionAId] = useState<number | "">("");
-  const [versionBId, setVersionBId] = useState<number | "">("");
+  const [blueprintAId, setBlueprintAId] = useState<number | "">(urlHydration.blueprintA ?? "");
+  const [blueprintBId, setBlueprintBId] = useState<number | "">(urlHydration.blueprintB ?? "");
+  const [versionAId, setVersionAId] = useState<number | "">(urlHydration.versionA ?? "");
+  const [versionBId, setVersionBId] = useState<number | "">(urlHydration.versionB ?? "");
   const [testInputs, setTestInputs] = useState<string[]>([""]);
   const [selectedParams, setSelectedParams] = useState<Set<string>>(new Set());
   const [latest, setLatest] = useState<EvaluationResponse | null>(null);

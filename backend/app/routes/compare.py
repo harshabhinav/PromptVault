@@ -54,26 +54,40 @@ def log_git_diff_comparison(
 ):
     """
     Logs a successful Git Difference visual comparison into the database.
-    This ensures the 'Comparison Runs' metric increments.
+
+    Supports BOTH same-blueprint and cross-blueprint diffs. The log row still
+    carries a single `blueprint_id` for history display — we pin it to the
+    blueprint of version A. Ownership is verified per-row: the user must own
+    the pinned blueprint AND both versions, but the two versions are allowed
+    to live in different blueprints.
     """
-    # Verify ownership before logging to prevent attackers from inflating
-    # other users' comparison counts or leaking references to blueprints
-    # they can't see.
     from fastapi import HTTPException
+
     bp = session.get(Blueprint, data.blueprintId)
     if not bp or (bp.user_id and bp.user_id != current_user.id):
         raise HTTPException(status_code=404, detail="Blueprint not found.")
 
-    for vid in (data.versionA, data.versionB):
-        v = session.get(Version, vid)
+    v_a = session.get(Version, data.versionA)
+    v_b = session.get(Version, data.versionB)
+    for v in (v_a, v_b):
         if not v or (v.user_id and v.user_id != current_user.id):
             raise HTTPException(status_code=404, detail="Version not found.")
-        if v.blueprint_id != data.blueprintId:
-            raise HTTPException(status_code=400, detail="Version does not belong to the given blueprint.")
+
+    # Pin the logged blueprint to version A's actual blueprint so cross-
+    # blueprint diffs are still recorded correctly, even when the client
+    # sends the previously-selected blueprintId in the request.
+    logged_blueprint_id = v_a.blueprint_id if v_a.blueprint_id is not None else data.blueprintId
+
+    # If the client nominated a blueprint, make sure the user owns the one
+    # we're actually logging under (in case v_a lives somewhere else).
+    if logged_blueprint_id != data.blueprintId:
+        bp_actual = session.get(Blueprint, logged_blueprint_id)
+        if not bp_actual or (bp_actual.user_id and bp_actual.user_id != current_user.id):
+            raise HTTPException(status_code=404, detail="Blueprint for version A not accessible.")
 
     comp = Comparison(
         user_id=current_user.id,
-        blueprint_id=data.blueprintId,
+        blueprint_id=logged_blueprint_id,
         version_a_id=data.versionA,
         version_b_id=data.versionB,
         comparison_type="git_diff"

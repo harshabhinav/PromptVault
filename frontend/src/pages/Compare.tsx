@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { 
-  ArrowRightLeft, Play, Sparkles, AlertCircle, Clock, Zap, Columns, Layers, ThumbsUp, ThumbsDown, Eye, CheckSquare, Download, Printer, GitCommit, FileText, Check, AlertTriangle, CheckCircle2, XCircle
+import {
+  ArrowRightLeft, Play, Sparkles, AlertCircle, Clock, Zap, Columns, Layers, ThumbsUp, ThumbsDown, Eye, CheckSquare, Download, Printer, GitCommit, FileText, Check, AlertTriangle, CheckCircle2, XCircle, Scale, ArrowRight
 } from "lucide-react";
 import { blueprintApi, versionApi, compareApi, Blueprint, Version, CompareResponse, VersionScores } from "../services/api";
 import { PromptDiff } from "../components/PromptDiff";
@@ -19,21 +19,28 @@ const EMPTY_VERSIONS: Version[] = [];
 export const Compare: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const initialBpId = parseInt(searchParams.get("id") || "1");
 
-  const [selectedBpId, setSelectedBpId] = useState<number>(initialBpId);
+  // URL params let the page be shareable and refresh-safe.
+  //   /git-diff?id=<bp>               legacy: use <bp> for both A and B
+  //   /git-diff?bpA=<a>&bpB=<b>       independent blueprints per side
+  //   /git-diff?bpA=<a>&bpB=<b>&vA=<va>&vB=<vb>   full deep-link
+  const legacyBpId = parseInt(searchParams.get("id") || "", 10);
+  const urlBpA = parseInt(searchParams.get("bpA") || "", 10);
+  const urlBpB = parseInt(searchParams.get("bpB") || "", 10);
+  const urlVA = parseInt(searchParams.get("vA") || "", 10);
+  const urlVB = parseInt(searchParams.get("vB") || "", 10);
+
+  const [blueprintAId, setBlueprintAId] = useState<number | null>(
+    Number.isFinite(urlBpA) ? urlBpA : Number.isFinite(legacyBpId) ? legacyBpId : null
+  );
+  const [blueprintBId, setBlueprintBId] = useState<number | null>(
+    Number.isFinite(urlBpB) ? urlBpB : Number.isFinite(legacyBpId) ? legacyBpId : null
+  );
   const [versionA, setVersionA] = useState<Version | null>(null);
   const [versionB, setVersionB] = useState<Version | null>(null);
-  
+
   const [isDiffGenerated, setIsDiffGenerated] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    setIsDiffGenerated(false);
-    compareMutation.reset();
-    setRunWinners({});
-    setDiffOutputIndices({});
-  }, [selectedBpId, versionA?.id, versionB?.id]);
 
   const [diffOutputIndices, setDiffOutputIndices] = useState<Record<number, boolean>>({});
   const [runWinners, setRunWinners] = useState<Record<number, "A" | "B" | null>>({});
@@ -48,71 +55,104 @@ export const Compare: React.FC = () => {
     queryFn: blueprintApi.list,
   });
 
-  const { data: versions = EMPTY_VERSIONS, isLoading: verLoading, refetch: refetchVersions } = useQuery<Version[]>({
-    queryKey: ["compare-versions", selectedBpId],
-    queryFn: () => versionApi.list(selectedBpId),
-    enabled: !!selectedBpId,
+  const { data: versionsA = EMPTY_VERSIONS, isLoading: verALoading } = useQuery<Version[]>({
+    queryKey: ["compare-versions", blueprintAId],
+    queryFn: () => versionApi.list(Number(blueprintAId)),
+    enabled: blueprintAId != null,
+  });
+  const { data: versionsB = EMPTY_VERSIONS, isLoading: verBLoading } = useQuery<Version[]>({
+    queryKey: ["compare-versions", blueprintBId],
+    queryFn: () => versionApi.list(Number(blueprintBId)),
+    enabled: blueprintBId != null,
   });
 
+  // Default both sides to the most recently updated blueprint that has
+  // versions. Only fires on first mount (or when blueprints land and we
+  // still have no selection). Explicit URL params win.
   useEffect(() => {
-    if (blueprints && blueprints.length > 0 && !searchParams.get("id")) {
-      const exists = blueprints.some(bp => bp.id === selectedBpId);
-      if (!exists) {
-        setSelectedBpId(blueprints[0].id);
+    if (!blueprints || blueprints.length === 0) return;
+    if (blueprintAId != null && blueprintBId != null) return;
+
+    const sorted = [...blueprints].sort((a, b) => {
+      const ta = new Date(a.last_updated || a.created_at).getTime();
+      const tb = new Date(b.last_updated || b.created_at).getTime();
+      return tb - ta;
+    });
+    // Prefer a blueprint that actually has versions. Fall back to the
+    // first one otherwise so the dropdown is never empty.
+    const withVersions = sorted.find((bp) => (bp.version_count ?? 0) > 0) || sorted[0];
+    if (!withVersions) return;
+
+    if (blueprintAId == null) setBlueprintAId(withVersions.id);
+    if (blueprintBId == null) setBlueprintBId(withVersions.id);
+  }, [blueprints]);
+
+  // Seed versions from URL params once their list has arrived.
+  useEffect(() => {
+    if (!versionsA.length) return;
+    if (versionA?.id && versionsA.some((v) => v.id === versionA.id)) return;
+    if (Number.isFinite(urlVA)) {
+      const match = versionsA.find((v) => v.id === urlVA);
+      if (match) {
+        setVersionA(match);
+        return;
       }
     }
-  }, [blueprints, searchParams]);
+    // Default: earliest version (V1) for side A so same-blueprint diffs
+    // read "V1 → latest" out of the box.
+    setVersionA(versionsA[versionsA.length - 1]);
+  }, [versionsA]);
 
   useEffect(() => {
-    const urlId = searchParams.get("id");
-    if (urlId) {
-      const parsed = parseInt(urlId);
-      if (!isNaN(parsed) && parsed !== selectedBpId) {
-        setSelectedBpId(parsed);
+    if (!versionsB.length) return;
+    if (versionB?.id && versionsB.some((v) => v.id === versionB.id)) return;
+    if (Number.isFinite(urlVB)) {
+      const match = versionsB.find((v) => v.id === urlVB);
+      if (match) {
+        setVersionB(match);
+        return;
       }
     }
-  }, [searchParams]);
+    // Default: latest version for side B.
+    setVersionB(versionsB[0]);
+  }, [versionsB]);
 
+  // If the versions list changes and the currently-selected version is no
+  // longer in it (blueprint switched, or version deleted), drop it and let
+  // the effect above pick the default.
   useEffect(() => {
-    if (selectedBpId) {
-      refetchVersions();
+    if (versionA && versionsA.length && !versionsA.some((v) => v.id === versionA.id)) {
+      setVersionA(null);
     }
-  }, [selectedBpId]);
-
-  // Sync versions list to selection inputs: Version A = Earliest (V1), Version B = Latest (e.g. V5)
+  }, [versionsA, versionA]);
   useEffect(() => {
-    if (!versions || versions.length === 0) {
-      if (versionA !== null || versionB !== null) {
-        setVersionA(null);
-        setVersionB(null);
-      }
-      return;
+    if (versionB && versionsB.length && !versionsB.some((v) => v.id === versionB.id)) {
+      setVersionB(null);
     }
+  }, [versionsB, versionB]);
 
-    if (versions.length >= 2) {
-      const earliest = versions[versions.length - 1]; // Earliest version (normally V1)
-      const latest = versions[0]; // Latest version (e.g. V5)
+  // Any selection change invalidates a previously-generated diff/eval.
+  useEffect(() => {
+    setIsDiffGenerated(false);
+    compareMutation.reset();
+    setRunWinners({});
+    setDiffOutputIndices({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blueprintAId, blueprintBId, versionA?.id, versionB?.id]);
 
-      setVersionA(earliest);
-      setVersionB(latest);
-      setIsDiffGenerated(false);
-      compareMutation.reset();
-      setRunWinners({});
-      setDiffOutputIndices({});
-    } else if (versions.length === 1) {
-      const single = versions[0];
-      setVersionA(single);
-      setVersionB(single);
-      setIsDiffGenerated(false);
-      compareMutation.reset();
-      setRunWinners({});
-      setDiffOutputIndices({});
-    }
-  }, [versions]);
+  const blueprintA = useMemo(
+    () => blueprints.find((bp) => bp.id === blueprintAId) || null,
+    [blueprints, blueprintAId]
+  );
+  const blueprintB = useMemo(
+    () => blueprints.find((bp) => bp.id === blueprintBId) || null,
+    [blueprints, blueprintBId]
+  );
 
-  // Derived disabled states
-  const hasMultipleVersions = (versions || []).length >= 2;
+  const sameBlueprint = blueprintAId === blueprintBId;
   const isSameVersion = !!(versionA && versionB && versionA.id === versionB.id);
+  const canCompare = !!(blueprintAId && blueprintBId && versionA && versionB && !isSameVersion);
+
   const resultsRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
 
@@ -167,19 +207,21 @@ export const Compare: React.FC = () => {
 
   // Action 1: Evaluate Git Diff ONLY (Client-side visual comparison + log to history)
   const handleEvaluateGitDiff = () => {
-    if (!versionA || !versionB) {
-      triggerToast("Please select two versions to compare.");
+    if (!versionA || !versionB || !blueprintAId) {
+      triggerToast("Please select both blueprints and versions.");
       return;
     }
     if (isSameVersion) {
       triggerToast("Please select two different versions to compare.");
       return;
     }
-    
+
     gitDiffMutation.mutate({
       versionA: versionA.id,
       versionB: versionB.id,
-      blueprintId: selectedBpId
+      // The backend pins ownership to v_a.blueprint_id, so this hint can be
+      // either side's; we send side A for backward compatibility.
+      blueprintId: blueprintAId,
     });
   };
 
@@ -199,12 +241,20 @@ export const Compare: React.FC = () => {
     });
   };
 
-  const handleBpChange = (val: string) => {
-    const id = parseInt(val);
-    setSelectedBpId(id);
-    navigate(`/git-diff?id=${id}`);
-    setIsDiffGenerated(false);
-    compareMutation.reset();
+  // Hand off to the AI Evaluation page with both blueprints and versions
+  // already selected. Evaluate.tsx reads these query params on mount.
+  const handleEvaluateWithAI = () => {
+    if (!blueprintAId || !blueprintBId || !versionA || !versionB) {
+      triggerToast("Please pick both blueprints and versions first.");
+      return;
+    }
+    const params = new URLSearchParams({
+      blueprintA: String(blueprintAId),
+      versionA: String(versionA.id),
+      blueprintB: String(blueprintBId),
+      versionB: String(versionB.id),
+    });
+    navigate(`/ai-evaluation?${params.toString()}`);
   };
 
   const toggleOutputDiff = (index: number) => {
@@ -222,7 +272,7 @@ export const Compare: React.FC = () => {
       const jsonString = `data:text/json;charset=utf-8,${encodeURIComponent(JSON.stringify(data, null, 2))}`;
       const link = document.createElement("a");
       link.setAttribute("href", jsonString);
-      link.setAttribute("download", `promptvault-compare-${selectedBpId}.json`);
+      link.setAttribute("download", `promptvault-compare-${blueprintAId ?? "bp"}.json`);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -263,7 +313,7 @@ export const Compare: React.FC = () => {
       const mdString = `data:text/markdown;charset=utf-8,${encodeURIComponent(md)}`;
       const link = document.createElement("a");
       link.setAttribute("href", mdString);
-      link.setAttribute("download", `promptvault-compare-${selectedBpId}.md`);
+      link.setAttribute("download", `promptvault-compare-${blueprintAId ?? "bp"}.md`);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -317,108 +367,186 @@ export const Compare: React.FC = () => {
         </div>
 
         <Card className="glass-card shadow-none shrink-0 select-none">
-          <CardContent className="p-4 grid grid-cols-1 md:grid-cols-4 gap-4 items-end text-xs">
-            <div className="space-y-1.5">
-              <Label htmlFor="bp-select">Prompt Blueprint</Label>
-              <Select id="bp-select" value={selectedBpId} onChange={(e) => handleBpChange(e.target.value)} className="h-8 text-xs py-0">
-                {bpLoading ? (
-                  <option>Loading blueprints...</option>
-                ) : (
-                  (blueprints || []).map(bp => (
-                    <option key={bp.id} value={bp.id}>{bp.name}</option>
-                  ))
-                )}
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="ver-a" className="flex items-center gap-1.5">
-                Version A
-                {versionA && <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 inline-block" />}
-              </Label>
-              <Select
-                id="ver-a"
-                value={versionA?.id || ""}
-                onChange={(e) => {
-                  setVersionA((versions || []).find(v => v.id === parseInt(e.target.value)) || null);
-                  setIsDiffGenerated(false);
-                  compareMutation.reset();
-                }}
-                className={`h-8 text-xs py-0 font-semibold transition-all ${
-                  versionA ? "border-indigo-500/60 bg-indigo-500/10 text-indigo-300 ring-1 ring-indigo-500/30" : ""
-                }`}
-              >
-                {verLoading ? (
-                  <option>Loading versions...</option>
-                ) : (
-                  (versions || []).map((v) => {
-                    const vLabel = getVersionLabel(v.version_number);
-                    let memo = "";
-                    try {
-                      const params = JSON.parse(v.parameters_json || "{}");
-                      if (params.tag) memo = params.tag;
-                    } catch {}
-                    return (
-                      <option key={v.id} value={v.id}>{vLabel}{memo ? ` — ${memo}` : ""}</option>
-                    );
-                  })
-                )}
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="ver-b" className="flex items-center gap-1.5">
-                Version B
-                {versionB && <span className="h-1.5 w-1.5 rounded-full bg-purple-500 inline-block" />}
-              </Label>
-              <Select
-                id="ver-b"
-                value={versionB?.id || ""}
-                onChange={(e) => {
-                  setVersionB((versions || []).find(v => v.id === parseInt(e.target.value)) || null);
-                  setIsDiffGenerated(false);
-                  compareMutation.reset();
-                }}
-                className={`h-8 text-xs py-0 font-semibold transition-all ${
-                  versionB ? "border-purple-500/60 bg-purple-500/10 text-purple-300 ring-1 ring-purple-500/30" : ""
-                }`}
-              >
-                {verLoading ? (
-                  <option>Loading versions...</option>
-                ) : (
-                  (versions || []).map((v) => {
-                    const vLabel = getVersionLabel(v.version_number);
-                    let memo = "";
-                    try {
-                      const params = JSON.parse(v.parameters_json || "{}");
-                      if (params.tag) memo = params.tag;
-                    } catch {}
-                    return (
-                      <option key={v.id} value={v.id}>{vLabel}{memo ? ` — ${memo}` : ""}</option>
-                    );
-                  })
-                )}
-              </Select>
-            </div>
-            
-            <Button 
-              onClick={handleEvaluateGitDiff} 
-              disabled={!hasMultipleVersions || isSameVersion || !versionA || !versionB}
-              className="w-full gap-2 bg-primary hover:bg-primary/95 text-white h-8 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" />
-              Evaluate Git Diff
-            </Button>
+          <CardContent className="p-4 space-y-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Blueprint A */}
+              <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-3 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 inline-block" />
+                    Blueprint A
+                  </span>
+                  {blueprintA && (
+                    <span className="text-[9px] text-indigo-300/70 font-mono truncate max-w-[55%]">{blueprintA.name}</span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <Label htmlFor="bp-a-select">Blueprint</Label>
+                    <Select
+                      id="bp-a-select"
+                      value={blueprintAId ?? ""}
+                      onChange={(e) => setBlueprintAId(parseInt(e.target.value))}
+                      className="h-8 text-xs py-0"
+                    >
+                      {bpLoading ? (
+                        <option>Loading…</option>
+                      ) : (
+                        (blueprints || []).map((bp) => (
+                          <option key={bp.id} value={bp.id}>{bp.name}</option>
+                        ))
+                      )}
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="ver-a">Version</Label>
+                    <Select
+                      id="ver-a"
+                      value={versionA?.id ?? ""}
+                      onChange={(e) =>
+                        setVersionA(
+                          (versionsA || []).find((v) => v.id === parseInt(e.target.value)) || null
+                        )
+                      }
+                      disabled={!blueprintAId || verALoading}
+                      className={`h-8 text-xs py-0 font-semibold transition-all ${
+                        versionA ? "border-indigo-500/60 bg-indigo-500/10 text-indigo-300 ring-1 ring-indigo-500/30" : ""
+                      }`}
+                    >
+                      {verALoading ? (
+                        <option>Loading versions…</option>
+                      ) : (versionsA || []).length === 0 ? (
+                        <option value="">No versions yet</option>
+                      ) : (
+                        (versionsA || []).map((v) => {
+                          const vLabel = getVersionLabel(v.version_number);
+                          let memo = "";
+                          try {
+                            const params = JSON.parse(v.parameters_json || "{}");
+                            if (params.tag) memo = params.tag;
+                          } catch {}
+                          return (
+                            <option key={v.id} value={v.id}>
+                              {vLabel}{memo ? ` — ${memo}` : ""}
+                            </option>
+                          );
+                        })
+                      )}
+                    </Select>
+                  </div>
+                </div>
+              </div>
 
-            {isSameVersion && hasMultipleVersions && (
-              <div className="col-span-full mt-1 p-2.5 bg-amber-500/10 border border-amber-500/25 rounded-lg text-amber-400 text-xs font-sans flex items-center gap-2 select-none">
+              {/* Blueprint B */}
+              <div className="rounded-xl border border-purple-500/25 bg-purple-500/5 p-3 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-purple-400 flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-purple-500 inline-block" />
+                    Blueprint B
+                  </span>
+                  {blueprintB && (
+                    <span className="text-[9px] text-purple-300/70 font-mono truncate max-w-[55%]">{blueprintB.name}</span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <Label htmlFor="bp-b-select">Blueprint</Label>
+                    <Select
+                      id="bp-b-select"
+                      value={blueprintBId ?? ""}
+                      onChange={(e) => setBlueprintBId(parseInt(e.target.value))}
+                      className="h-8 text-xs py-0"
+                    >
+                      {bpLoading ? (
+                        <option>Loading…</option>
+                      ) : (
+                        (blueprints || []).map((bp) => (
+                          <option key={bp.id} value={bp.id}>{bp.name}</option>
+                        ))
+                      )}
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="ver-b">Version</Label>
+                    <Select
+                      id="ver-b"
+                      value={versionB?.id ?? ""}
+                      onChange={(e) =>
+                        setVersionB(
+                          (versionsB || []).find((v) => v.id === parseInt(e.target.value)) || null
+                        )
+                      }
+                      disabled={!blueprintBId || verBLoading}
+                      className={`h-8 text-xs py-0 font-semibold transition-all ${
+                        versionB ? "border-purple-500/60 bg-purple-500/10 text-purple-300 ring-1 ring-purple-500/30" : ""
+                      }`}
+                    >
+                      {verBLoading ? (
+                        <option>Loading versions…</option>
+                      ) : (versionsB || []).length === 0 ? (
+                        <option value="">No versions yet</option>
+                      ) : (
+                        (versionsB || []).map((v) => {
+                          const vLabel = getVersionLabel(v.version_number);
+                          let memo = "";
+                          try {
+                            const params = JSON.parse(v.parameters_json || "{}");
+                            if (params.tag) memo = params.tag;
+                          } catch {}
+                          return (
+                            <option key={v.id} value={v.id}>
+                              {vLabel}{memo ? ` — ${memo}` : ""}
+                            </option>
+                          );
+                        })
+                      )}
+                    </Select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
+              <div className="text-[11px] text-muted-foreground font-sans flex items-center gap-2">
+                {sameBlueprint ? (
+                  <>
+                    <GitCommit className="h-3.5 w-3.5 text-muted-foreground/70" />
+                    Comparing versions within the same blueprint.
+                  </>
+                ) : (
+                  <>
+                    <Scale className="h-3.5 w-3.5 text-amber-400/90" />
+                    Cross-blueprint diff: {blueprintA?.name || "A"} ↔ {blueprintB?.name || "B"}
+                  </>
+                )}
+              </div>
+              <Button
+                onClick={handleEvaluateGitDiff}
+                disabled={!canCompare || gitDiffMutation.isPending}
+                className="gap-2 bg-primary hover:bg-primary/95 text-white h-9 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed px-4"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" />
+                Evaluate Git Diff
+              </Button>
+            </div>
+
+            {isSameVersion && (
+              <div className="p-2.5 bg-amber-500/10 border border-amber-500/25 rounded-lg text-amber-400 text-xs font-sans flex items-center gap-2 select-none">
                 <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
                 <span className="font-semibold">Please select two different versions.</span>
               </div>
             )}
 
-            {!hasMultipleVersions && (versions || []).length === 1 && (
-              <div className="col-span-full mt-1 p-2.5 bg-amber-500/10 border border-amber-500/25 rounded-lg text-amber-400 text-xs font-sans flex items-center gap-2 select-none">
+            {blueprintAId && !verALoading && (versionsA || []).length === 0 && (
+              <div className="p-2.5 bg-amber-500/10 border border-amber-500/25 rounded-lg text-amber-400 text-xs font-sans flex items-center gap-2 select-none">
                 <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
-                <span>Create another version to enable comparison.</span>
+                <span>Blueprint A has no saved versions yet.</span>
+              </div>
+            )}
+            {blueprintBId && !verBLoading && (versionsB || []).length === 0 && (
+              <div className="p-2.5 bg-amber-500/10 border border-amber-500/25 rounded-lg text-amber-400 text-xs font-sans flex items-center gap-2 select-none">
+                <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
+                <span>Blueprint B has no saved versions yet.</span>
               </div>
             )}
           </CardContent>
@@ -437,11 +565,22 @@ export const Compare: React.FC = () => {
           <CardContent className="p-4">
             {isDiffGenerated && versionA && versionB ? (
               <div className="space-y-4">
-                <div className="flex justify-between items-center text-xs font-semibold text-muted-foreground select-none px-2 py-1 bg-secondary/15 rounded-lg border border-border/30 font-mono">
-                  <span>Version A — {getVersionLabel(versionA.version_number)}</span>
-                  <span>Version B — {getVersionLabel(versionB.version_number)}</span>
+                <div className="flex justify-between items-center text-xs font-semibold text-muted-foreground select-none px-3 py-2 bg-secondary/15 rounded-lg border border-border/30 font-mono gap-3">
+                  <div className="min-w-0 flex-1">
+                    <span className="block text-[9px] uppercase tracking-wider text-indigo-400">Blueprint A</span>
+                    <span className="block truncate text-foreground">
+                      {blueprintA?.name || "—"} · {getVersionLabel(versionA.version_number)}
+                    </span>
+                  </div>
+                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0" />
+                  <div className="min-w-0 flex-1 text-right">
+                    <span className="block text-[9px] uppercase tracking-wider text-purple-400">Blueprint B</span>
+                    <span className="block truncate text-foreground">
+                      {blueprintB?.name || "—"} · {getVersionLabel(versionB.version_number)}
+                    </span>
+                  </div>
                 </div>
-                
+
                 {versionA.system_prompt !== versionB.system_prompt && (
                   <div className="space-y-1.5">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground font-mono">System Prompt Differences</span>
@@ -455,12 +594,37 @@ export const Compare: React.FC = () => {
                   )}
                   <PromptDiff original={versionA.user_prompt || ""} modified={versionB.user_prompt || ""} />
                 </div>
+
+                {/* Hand-off to AI Evaluation with both blueprints + versions
+                    pre-selected via URL params. Evaluate.tsx reads these on
+                    mount; the user only has to hit "Evaluate". */}
+                <div className="mt-2 rounded-xl border border-indigo-500/25 bg-gradient-to-br from-indigo-500/8 via-fuchsia-500/5 to-purple-500/8 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-indigo-400 flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Next step
+                    </span>
+                    <p className="text-xs text-foreground/90 mt-1 leading-snug">
+                      Run these two prompts through Gemini and let the AI judge which one performs better.
+                    </p>
+                  </div>
+                  <Button
+                    onClick={handleEvaluateWithAI}
+                    disabled={!canCompare}
+                    className="gap-2 bg-indigo-600 hover:bg-indigo-500 text-white h-9 text-xs font-semibold px-4 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                    title="Jump to AI Evaluation with both prompts pre-selected"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Evaluate These Prompts with AI
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center border border-dashed border-border rounded-xl select-none py-10 space-y-2 text-center bg-card/5">
                 <ArrowRightLeft className="h-8 w-8 text-muted-foreground/35" />
                 <span className="text-muted-foreground text-xs font-sans max-w-sm">
-                  Select Version A and Version B above, then click <strong>"Evaluate Git Diff"</strong> to view visual prompt differences.
+                  Select Blueprint A, Blueprint B, and a version for each, then click <strong>"Evaluate Git Diff"</strong> to view visual prompt differences.
                 </span>
               </div>
             )}
@@ -481,7 +645,7 @@ export const Compare: React.FC = () => {
 
             <Button
               onClick={handleRunConcurrentEvaluation}
-              disabled={!hasMultipleVersions || isSameVersion || !isDiffGenerated || !versionA || !versionB || compareMutation.isPending}
+              disabled={!canCompare || !isDiffGenerated || compareMutation.isPending}
               isLoading={compareMutation.isPending}
               className="gap-2 bg-indigo-600 hover:bg-indigo-500 text-white h-8 text-xs font-semibold px-4 disabled:opacity-50 disabled:cursor-not-allowed"
               title={!isDiffGenerated ? "Generate Visual Git Diff first before running evaluation" : "Run test cases and generate evaluation"}
