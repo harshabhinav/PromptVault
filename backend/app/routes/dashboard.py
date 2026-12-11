@@ -8,6 +8,7 @@ from app.models.blueprint import Blueprint
 from app.models.version import Version
 from app.models.test_case import TestCase
 from app.models.comparison import Comparison
+from app.services.evaluation_metrics import successful_test_count, average_ai_score
 from app.auth.security import get_current_user, AuthenticatedUser
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
@@ -61,13 +62,13 @@ def get_dashboard_stats(
         select(func.count(TestCase.id)).where(TestCase.user_id == current_user.id)
     ).first() or 0
 
-    # 4. Total Comparisons for user — sourced from the dedicated Comparison table
-    # This is the authoritative count: one row = one comparison run, always filtered by user_id
-    total_comparisons = session.exec(
-        select(func.count(Comparison.id)).where(
-            Comparison.user_id == current_user.id
-        )
-    ).first() or 0
+    # 4. Comparison Runs — number of successful AI evaluation test executions
+    # owned by this user. Derived live from the EvaluationSession table so
+    # deleting an evaluation (or clearing all history) immediately removes
+    # its contribution. Static evaluations contribute 1 each; performance
+    # evaluations contribute one per test input whose A and B generations
+    # both succeeded.
+    total_comparisons = successful_test_count(session, current_user.id)
 
     # 5. Regression Warnings for user
     regression_warnings = session.exec(
@@ -77,22 +78,10 @@ def get_dashboard_stats(
         )
     ).first() or 0
 
-    # 6. Average AI Score for user
-    eval_activities = session.exec(
-        select(Activity).where(
-            Activity.user_id == current_user.id,
-            Activity.event_type == "AI Evaluation Completed"
-        )
-    ).all()
-    
-    scores = []
-    for act in eval_activities:
-        match = re.search(r"Score A=(\d+(?:\.\d+)?)%, Score B=(\d+(?:\.\d+)?)%", act.description)
-        if match:
-            scores.append(float(match.group(1)))
-            scores.append(float(match.group(2)))
-            
-    average_ai_score = round(sum(scores) / len(scores), 1) if scores else None
+    # 6. Average AI Score — mean of each blueprint's latest completed
+    # evaluation score. Returns None when the user has no completed
+    # evaluations so the UI renders "No evaluations yet." rather than 0.
+    average_score = average_ai_score(session, current_user.id)
 
     return {
         "total_blueprints": total_blueprints,
@@ -100,7 +89,7 @@ def get_dashboard_stats(
         "total_comparisons": total_comparisons,
         "total_test_cases": total_test_cases,
         "regression_warnings": regression_warnings,
-        "average_ai_score": average_ai_score
+        "average_ai_score": average_score,
     }
 
 @router.get("/activities")

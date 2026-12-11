@@ -744,7 +744,7 @@ export const Dashboard: React.FC = () => {
                 </div>
                 <div className="mt-2 text-2xl font-black text-gradient">
                   {averageAiScore !== null && averageAiScore !== undefined ? (
-                    `${averageAiScore}%`
+                    `${averageAiScore.toFixed(2)} / 100`
                   ) : (
                     <span className="text-xs text-slate-300 dark:text-zinc-300 font-sans font-medium normal-case">No evaluations yet.</span>
                   )}
@@ -1903,7 +1903,7 @@ export const Dashboard: React.FC = () => {
               </div>
 
               <p className="text-xs text-muted-foreground leading-relaxed">
-                This will permanently remove your comparison history and reset the Comparison Runs count to 0. Your blueprints and versions will remain intact.
+                This will permanently remove your Git Diff comparison history. Your blueprints, versions and AI evaluation results will remain intact. Comparison Runs now reflects successful AI evaluation tests, so this action does not change that count — clear evaluation history from the AI Evaluation page to do that.
               </p>
 
               <div className="flex gap-2 justify-end pt-1">

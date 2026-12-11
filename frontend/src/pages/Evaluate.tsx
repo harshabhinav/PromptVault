@@ -125,6 +125,11 @@ export const Evaluate: React.FC = () => {
     onSuccess: (data) => {
       setLatest(data);
       qc.invalidateQueries({ queryKey: ["evaluations"] });
+      // Dashboard metrics (Comparison Runs + Avg AI Score) are derived
+      // from completed evaluations; refresh them so the new run shows up
+      // immediately.
+      qc.invalidateQueries({ queryKey: ["dashboard-stats"] });
+      qc.invalidateQueries({ queryKey: ["blueprints"] });
     },
     onError: (err: any) => {
       const detail =
@@ -142,6 +147,8 @@ export const Evaluate: React.FC = () => {
     mutationFn: (id: number) => evaluationApi.delete(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["evaluations"] });
+      qc.invalidateQueries({ queryKey: ["dashboard-stats"] });
+      qc.invalidateQueries({ queryKey: ["blueprints"] });
       setLatest((prev) => prev && prev.id ? prev : prev);
     },
   });
@@ -155,6 +162,8 @@ export const Evaluate: React.FC = () => {
       setLatest(null);
       await qc.invalidateQueries({ queryKey: ["evaluations"] });
       await qc.refetchQueries({ queryKey: ["evaluations"] });
+      await qc.invalidateQueries({ queryKey: ["dashboard-stats"] });
+      await qc.invalidateQueries({ queryKey: ["blueprints"] });
       setShowClearAll(false);
     },
     onError: (err: any) => {

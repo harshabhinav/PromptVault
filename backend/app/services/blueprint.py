@@ -87,7 +87,8 @@ class BlueprintService:
 
     @staticmethod
     def get_dashboard(session: Session, user_id: str) -> List[BlueprintDashboardResponse]:
-        import re
+        from app.services.evaluation_metrics import per_blueprint_latest_score
+
         blueprints = session.exec(
             select(Blueprint)
             .where(Blueprint.user_id == user_id)
@@ -97,36 +98,31 @@ class BlueprintService:
                 Blueprint.created_at.desc()
             )
         ).all()
-        
+
+        # One pass over the user's evaluations to resolve each blueprint's
+        # latest completed-evaluation score. This keeps the per-blueprint
+        # score consistent with the dashboard's global Average AI Score
+        # (both read from the same source of truth) and makes deletion
+        # behave correctly without any denormalized cache.
+        latest_scores = per_blueprint_latest_score(session, user_id)
+
         results = []
         for bp in blueprints:
             # 1. Version count
             v_count = session.exec(
                 select(func.count(Version.id)).where(Version.blueprint_id == bp.id)
             ).first() or 0
-            
+
             # 2. Test case count
             tc_count = session.exec(
                 select(func.count(TestCase.id)).where(TestCase.blueprint_id == bp.id)
             ).first() or 0
-            
-            # 3. Average AI Score for this blueprint
-            eval_activities = session.exec(
-                select(Activity).where(
-                    Activity.blueprint_id == bp.id,
-                    Activity.user_id == user_id,
-                    Activity.event_type == "AI Evaluation Completed"
-                )
-            ).all()
-            
-            scores = []
-            for act in eval_activities:
-                match = re.search(r"Score A=(\d+(?:\.\d+)?)%, Score B=(\d+(?:\.\d+)?)%", act.description or "")
-                if match:
-                    scores.append(float(match.group(1)))
-                    scores.append(float(match.group(2)))
-                    
-            avg_score = round(sum(scores) / len(scores)) if scores else None
+
+            # 3. Average AI Score: latest completed evaluation touching this
+            #    blueprint. None when the blueprint has never been part of a
+            #    successful evaluation — the UI omits the badge entirely.
+            score_val = latest_scores.get(bp.id)
+            avg_score = round(float(score_val), 2) if score_val is not None else None
 
             # 4. Last updated timestamp
             latest_act = session.exec(
