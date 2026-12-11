@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Key, Eye, EyeOff, Save, Trash2, CheckCircle2, AlertCircle, RefreshCw,
@@ -20,7 +21,19 @@ export const Settings: React.FC = () => {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
 
-  const [status, setStatus] = useState<ApiKeyStatus | null>(null);
+  const queryClient = useQueryClient();
+
+  // API-key status flows through TanStack Query so it inherits the
+  // app-wide 60s staleTime + 10min gcTime. First visit hits the backend
+  // once; every return visit renders from cache instantly without the
+  // old "Not Connected" → "Connected" flash that this page used to
+  // show while the fetch was in flight.
+  const { data: statusData, isLoading: statusLoading } = useQuery<ApiKeyStatus>({
+    queryKey: ["settings-api-key"],
+    queryFn: settingsApi.getApiKey,
+  });
+  const status = statusData ?? null;
+
   const [draftKey, setDraftKey] = useState<string>("");
   const [reveal, setReveal] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
@@ -77,17 +90,8 @@ export const Settings: React.FC = () => {
     setTimeout(() => setToast(null), 3000);
   };
 
-  const refresh = async () => {
-    try {
-      const data = await settingsApi.getApiKey();
-      setStatus(data);
-    } catch {
-      setStatus(null);
-    }
-  };
-
-  useEffect(() => { refresh(); }, []);
-
+  // After a save or delete, write the fresh status into the cache
+  // directly so the badge updates instantly — no extra round trip.
   const handleSave = async () => {
     const trimmed = draftKey.trim();
     if (!trimmed) {
@@ -98,7 +102,7 @@ export const Settings: React.FC = () => {
     setTest(null);
     try {
       const data = await settingsApi.saveApiKey(trimmed);
-      setStatus(data);
+      queryClient.setQueryData(["settings-api-key"], data);
       setDraftKey("");
       flash("API key saved securely.");
     } catch (err: any) {
@@ -115,7 +119,7 @@ export const Settings: React.FC = () => {
     setTest(null);
     try {
       const data = await settingsApi.deleteApiKey();
-      setStatus(data);
+      queryClient.setQueryData(["settings-api-key"], data);
       flash("API key removed.");
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
@@ -213,7 +217,12 @@ export const Settings: React.FC = () => {
                   <Sparkles className="h-4 w-4 text-purple-400" />
                   AI Provider
                 </CardTitle>
-                {status?.configured ? (
+                {statusLoading && !status ? (
+                  <Badge variant="outline" className="text-[10px] border-zinc-500/30 text-zinc-400 bg-zinc-500/10 font-medium flex items-center gap-1.5 py-0.5 px-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 animate-pulse" />
+                    Checking…
+                  </Badge>
+                ) : status?.configured ? (
                   <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-400 bg-emerald-500/10 font-medium flex items-center gap-1.5 py-0.5 px-2">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     Connected

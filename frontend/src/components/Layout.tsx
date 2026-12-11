@@ -6,7 +6,7 @@ import {
   LayoutDashboard, FileCode, Settings, Sun, Moon,
   Activity, Search, Command, X, ChevronRight, CornerDownLeft, Menu, LogOut, UserCheck, Scale, GitCompare
 } from "lucide-react";
-import { blueprintApi, Blueprint, dashboardApi } from "../services/api";
+import { blueprintApi, Blueprint, dashboardApi, settingsApi } from "../services/api";
 import { Button } from "./ui/Button";
 import { useAuth } from "../context/AuthContext";
 import { LogoutModal } from "./LogoutModal";
@@ -43,6 +43,13 @@ export const Layout: React.FC = () => {
       queryClient.prefetchQuery({ queryKey: ["blueprints"], queryFn: blueprintApi.list });
     } else if (path === "/git-diff" || path === "/ai-evaluation" || path === "/editor") {
       queryClient.prefetchQuery({ queryKey: ["blueprints"], queryFn: blueprintApi.list });
+    } else if (path === "/settings") {
+      // Hovering Settings warms the API-key status so the Connected
+      // badge is already resolved by the time the page renders.
+      queryClient.prefetchQuery({
+        queryKey: ["settings-api-key"],
+        queryFn: settingsApi.getApiKey,
+      });
     }
   };
   
