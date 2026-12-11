@@ -138,20 +138,32 @@ def get_recent_activities(
     # Paginate and sort
     statement = statement.order_by(Activity.created_at.desc()).limit(limit).offset(offset)
     activities = session.exec(statement).all()
-    
+
+    # Batch-resolve blueprint names and version numbers so the response is
+    # 3 queries total, not 1 + 2N. Previously every activity row issued its
+    # own session.get() for both the blueprint and the version.
+    bp_ids = {a.blueprint_id for a in activities if a.blueprint_id}
+    ver_ids = {a.version_id for a in activities if a.version_id}
+
+    bp_names: Dict[int, str] = {}
+    if bp_ids:
+        bp_rows = session.exec(
+            select(Blueprint.id, Blueprint.name).where(Blueprint.id.in_(bp_ids))
+        ).all()
+        bp_names = {bp_id: name for bp_id, name in bp_rows}
+
+    ver_numbers: Dict[int, Optional[int]] = {}
+    if ver_ids:
+        ver_rows = session.exec(
+            select(Version.id, Version.version_number).where(Version.id.in_(ver_ids))
+        ).all()
+        ver_numbers = {v_id: num for v_id, num in ver_rows}
+
     items = []
     for act in activities:
-        bp_name = ""
-        if act.blueprint_id:
-            bp = session.get(Blueprint, act.blueprint_id)
-            if bp:
-                bp_name = bp.name
-
-        ver_label = ""
-        if act.version_id:
-            ver = session.get(Version, act.version_id)
-            if ver and ver.version_number:
-                ver_label = f"V{ver.version_number}"
+        bp_name = bp_names.get(act.blueprint_id, "") if act.blueprint_id else ""
+        ver_num = ver_numbers.get(act.version_id) if act.version_id else None
+        ver_label = f"V{ver_num}" if ver_num else ""
 
         items.append({
             "id": act.id,

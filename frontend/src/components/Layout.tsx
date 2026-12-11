@@ -6,15 +6,45 @@ import {
   LayoutDashboard, FileCode, Settings, Sun, Moon,
   Activity, Search, Command, X, ChevronRight, CornerDownLeft, Menu, LogOut, UserCheck, Scale, GitCompare
 } from "lucide-react";
-import { blueprintApi, Blueprint } from "../services/api";
+import { blueprintApi, Blueprint, dashboardApi } from "../services/api";
 import { Button } from "./ui/Button";
 import { useAuth } from "../context/AuthContext";
 import { LogoutModal } from "./LogoutModal";
+import { useQueryClient } from "@tanstack/react-query";
+
+// Lazy-page warm-up table: each entry imports the same chunk the Router
+// Suspends on for that path. Calling the function before navigation makes
+// the chunk resolve in the background so the click feels instant.
+const routePrefetchers: Record<string, () => Promise<unknown>> = {
+  "/": () => import("../pages/Dashboard"),
+  "/editor": () => import("../pages/BlueprintEditor"),
+  "/git-diff": () => import("../pages/Compare"),
+  "/ai-evaluation": () => import("../pages/Evaluate"),
+  "/settings": () => import("../pages/Settings"),
+};
 
 export const Layout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, signOut } = useAuth();
+  const queryClient = useQueryClient();
+
+  // Warm both the JS chunk and the primary data query a page will mount
+  // against, so pointing at a sidebar item loads it in the background and
+  // the click lands on cached data. Called on pointer-enter and focus;
+  // cheap, idempotent, and skipped entirely if the cache is already warm.
+  const prefetchRoute = (path: string) => {
+    const importer = routePrefetchers[path];
+    if (importer) importer().catch(() => {});
+
+    if (path === "/") {
+      queryClient.prefetchQuery({ queryKey: ["dashboard-stats"], queryFn: dashboardApi.getStats });
+      queryClient.prefetchQuery({ queryKey: ["dashboard-activities"], queryFn: dashboardApi.getActivities });
+      queryClient.prefetchQuery({ queryKey: ["blueprints"], queryFn: blueprintApi.list });
+    } else if (path === "/git-diff" || path === "/ai-evaluation" || path === "/editor") {
+      queryClient.prefetchQuery({ queryKey: ["blueprints"], queryFn: blueprintApi.list });
+    }
+  };
   
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     const saved = localStorage.getItem("theme");
@@ -255,6 +285,8 @@ export const Layout: React.FC = () => {
                   key={item.name}
                   to={item.path}
                   title={collapsed ? item.name : undefined}
+                  onMouseEnter={() => prefetchRoute(item.path)}
+                  onFocus={() => prefetchRoute(item.path)}
                   className={({ isActive }) =>
                     `group relative flex items-center gap-3 text-xs font-semibold rounded-xl border border-transparent transition-colors duration-200 ${
                       collapsed ? "justify-center px-0 py-2.5" : "px-3.5 py-2.5"

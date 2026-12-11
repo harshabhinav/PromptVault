@@ -63,7 +63,8 @@ class BlueprintService:
 
     @staticmethod
     def get_all(session: Session, user_id: str) -> List[BlueprintResponse]:
-        # Return user blueprints ordered by is_pinned DESC, pinned_at DESC, created_at DESC
+        # One query for blueprints, one GROUP BY for all per-blueprint
+        # version counts — O(2) round trips total, not O(N+1).
         blueprints = session.exec(
             select(Blueprint)
             .where(Blueprint.user_id == user_id)
@@ -73,20 +74,31 @@ class BlueprintService:
                 Blueprint.created_at.desc()
             )
         ).all()
+        if not blueprints:
+            return []
+
+        bp_ids = [bp.id for bp in blueprints]
+        counts_by_bp = dict(session.exec(
+            select(Version.blueprint_id, func.count(Version.id))
+            .where(Version.blueprint_id.in_(bp_ids))
+            .group_by(Version.blueprint_id)
+        ).all())
+
         results = []
         for bp in blueprints:
-            count = session.exec(
-                select(func.count(Version.id)).where(Version.blueprint_id == bp.id)
-            ).first() or 0
-            
-            # Map SQLModel to Pydantic and append version count
             bp_res = BlueprintResponse.model_validate(bp)
-            bp_res.version_count = count
+            bp_res.version_count = counts_by_bp.get(bp.id, 0)
             results.append(bp_res)
         return results
 
     @staticmethod
     def get_dashboard(session: Session, user_id: str) -> List[BlueprintDashboardResponse]:
+        # Collapse the old 1 + 4N query pattern into ~5 round trips:
+        #   1. blueprints
+        #   2. version counts + max(created_at) per blueprint (GROUP BY)
+        #   3. test case counts per blueprint (GROUP BY)
+        #   4. max(activity.created_at) per blueprint (GROUP BY)
+        #   5. per-blueprint latest evaluation score (already batched)
         from app.services.evaluation_metrics import per_blueprint_latest_score
 
         blueprints = session.exec(
@@ -98,50 +110,57 @@ class BlueprintService:
                 Blueprint.created_at.desc()
             )
         ).all()
+        if not blueprints:
+            return []
 
-        # One pass over the user's evaluations to resolve each blueprint's
-        # latest completed-evaluation score. This keeps the per-blueprint
-        # score consistent with the dashboard's global Average AI Score
-        # (both read from the same source of truth) and makes deletion
-        # behave correctly without any denormalized cache.
+        bp_ids = [bp.id for bp in blueprints]
+
+        # Versions: count + most recent created_at in a single pass.
+        version_rows = session.exec(
+            select(
+                Version.blueprint_id,
+                func.count(Version.id),
+                func.max(Version.created_at),
+            )
+            .where(Version.blueprint_id.in_(bp_ids))
+            .group_by(Version.blueprint_id)
+        ).all()
+        v_count_by_bp = {bp_id: cnt for bp_id, cnt, _ in version_rows}
+        v_max_by_bp = {bp_id: ts for bp_id, _, ts in version_rows}
+
+        # Test cases: one query, grouped.
+        tc_rows = session.exec(
+            select(TestCase.blueprint_id, func.count(TestCase.id))
+            .where(TestCase.blueprint_id.in_(bp_ids))
+            .group_by(TestCase.blueprint_id)
+        ).all()
+        tc_count_by_bp = dict(tc_rows)
+
+        # Activity latest timestamp per blueprint.
+        act_rows = session.exec(
+            select(Activity.blueprint_id, func.max(Activity.created_at))
+            .where(Activity.blueprint_id.in_(bp_ids))
+            .group_by(Activity.blueprint_id)
+        ).all()
+        act_max_by_bp = dict(act_rows)
+
+        # Per-blueprint latest completed evaluation score (already batched).
         latest_scores = per_blueprint_latest_score(session, user_id)
 
         results = []
         for bp in blueprints:
-            # 1. Version count
-            v_count = session.exec(
-                select(func.count(Version.id)).where(Version.blueprint_id == bp.id)
-            ).first() or 0
-
-            # 2. Test case count
-            tc_count = session.exec(
-                select(func.count(TestCase.id)).where(TestCase.blueprint_id == bp.id)
-            ).first() or 0
-
-            # 3. Average AI Score: latest completed evaluation touching this
-            #    blueprint. None when the blueprint has never been part of a
-            #    successful evaluation — the UI omits the badge entirely.
             score_val = latest_scores.get(bp.id)
             avg_score = round(float(score_val), 2) if score_val is not None else None
 
-            # 4. Last updated timestamp
-            latest_act = session.exec(
-                select(func.max(Activity.created_at)).where(Activity.blueprint_id == bp.id)
-            ).first()
-            
-            latest_ver = session.exec(
-                select(func.max(Version.created_at)).where(Version.blueprint_id == bp.id)
-            ).first()
-
             timestamps = [bp.created_at]
+            latest_act = act_max_by_bp.get(bp.id)
             if latest_act:
                 timestamps.append(latest_act)
+            latest_ver = v_max_by_bp.get(bp.id)
             if latest_ver:
                 timestamps.append(latest_ver)
-                
-            last_updated = max(timestamps)
-            
-            res = BlueprintDashboardResponse(
+
+            results.append(BlueprintDashboardResponse(
                 id=bp.id,
                 name=bp.name,
                 description=bp.description,
@@ -149,13 +168,12 @@ class BlueprintService:
                 is_pinned=bp.is_pinned,
                 pinned_at=bp.pinned_at,
                 created_at=bp.created_at,
-                version_count=v_count,
-                test_case_count=tc_count,
+                version_count=v_count_by_bp.get(bp.id, 0),
+                test_case_count=tc_count_by_bp.get(bp.id, 0),
                 average_ai_score=avg_score,
-                last_updated=last_updated
-            )
-            results.append(res)
-            
+                last_updated=max(timestamps),
+            ))
+
         return results
 
     @staticmethod
