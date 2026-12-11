@@ -4,7 +4,7 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Sparkles, Trophy, AlertCircle, CheckCircle2, Loader2, Plus, Trash2,
-  History, Scale, Beaker, BarChart3, Lightbulb, KeyRound, X,
+  History, Scale, Beaker, BarChart3, Lightbulb, KeyRound, X, FileText,
 } from "lucide-react";
 import {
   blueprintApi,
@@ -73,16 +73,46 @@ export const Evaluate: React.FC = () => {
     }
   }, [defaults, selectedParams.size]);
 
-  const { data: versionsA = [] } = useQuery<Version[]>({
+  const { data: versionsA = [], isLoading: versionsALoading } = useQuery<Version[]>({
     queryKey: ["versions", blueprintAId],
     queryFn: () => versionApi.list(Number(blueprintAId)),
     enabled: typeof blueprintAId === "number",
   });
-  const { data: versionsB = [] } = useQuery<Version[]>({
+  const { data: versionsB = [], isLoading: versionsBLoading } = useQuery<Version[]>({
     queryKey: ["versions", blueprintBId],
     queryFn: () => versionApi.list(Number(blueprintBId)),
     enabled: typeof blueprintBId === "number",
   });
+
+  // Live prompt previews. versionApi.list already returns the full
+  // system/user prompt for each version (straight from PostgreSQL), so
+  // derive the preview from the cached list rather than firing a second
+  // GET per selection change.
+  const selectedVersionA = useMemo(
+    () => versionsA.find((v) => v.id === versionAId),
+    [versionsA, versionAId]
+  );
+  const selectedVersionB = useMemo(
+    () => versionsB.find((v) => v.id === versionBId),
+    [versionsB, versionBId]
+  );
+  const selectedBlueprintA = useMemo(
+    () => blueprints.find((bp) => bp.id === blueprintAId),
+    [blueprints, blueprintAId]
+  );
+  const selectedBlueprintB = useMemo(
+    () => blueprints.find((bp) => bp.id === blueprintBId),
+    [blueprints, blueprintBId]
+  );
+
+  // Both previews are considered "loaded" once their respective
+  // version row has resolved. Same-version-vs-itself and blueprint
+  // selection are also handled here so the Evaluate button only
+  // enables when a real, consistent pair is on screen.
+  const bothVersionsLoaded = Boolean(selectedVersionA && selectedVersionB);
+  const sameVersionSelected =
+    !!versionAId && !!versionBId && versionAId === versionBId;
+  const canEvaluate = bothVersionsLoaded && !sameVersionSelected;
 
   const toggleParam = (p: string) => {
     setSelectedParams((prev) => {
@@ -283,6 +313,38 @@ export const Evaluate: React.FC = () => {
               />
             </div>
 
+            {/* Live prompt previews */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <PromptPreview
+                title="Prompt A"
+                accent="indigo"
+                blueprint={selectedBlueprintA}
+                version={selectedVersionA}
+                blueprintSelected={typeof blueprintAId === "number"}
+                versionSelected={typeof versionAId === "number"}
+                loading={typeof blueprintAId === "number" && versionsALoading}
+              />
+              <PromptPreview
+                title="Prompt B"
+                accent="purple"
+                blueprint={selectedBlueprintB}
+                version={selectedVersionB}
+                blueprintSelected={typeof blueprintBId === "number"}
+                versionSelected={typeof versionBId === "number"}
+                loading={typeof blueprintBId === "number" && versionsBLoading}
+              />
+            </div>
+
+            {sameVersionSelected && (
+              <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-300" />
+                <span>
+                  Prompt A and Prompt B are the same version. Pick a different
+                  version on one side to compare.
+                </span>
+              </div>
+            )}
+
             {/* Parameter grid */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -375,11 +437,24 @@ export const Evaluate: React.FC = () => {
               </div>
             )}
 
-            {/* Evaluate button */}
+            {/* Evaluate button. Disabled until both previews are visible
+                 — guarantees the evaluation runs against exactly the prompt
+                 content shown on screen. */}
             <Button
               onClick={() => runMutation.mutate()}
-              disabled={runMutation.isPending || !providerStatus?.configured}
-              className="w-full h-10 text-xs font-bold bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:brightness-110 text-white shadow-lg shadow-indigo-500/25"
+              disabled={
+                runMutation.isPending ||
+                !providerStatus?.configured ||
+                !canEvaluate
+              }
+              title={
+                !canEvaluate
+                  ? sameVersionSelected
+                    ? "Pick two different versions"
+                    : "Select a blueprint and version for both Prompt A and Prompt B"
+                  : undefined
+              }
+              className="w-full h-10 text-xs font-bold bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:brightness-110 text-white shadow-lg shadow-indigo-500/25 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {runMutation.isPending ? (
                 <span className="flex items-center gap-2">
@@ -389,7 +464,7 @@ export const Evaluate: React.FC = () => {
               ) : (
                 <span className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4" />
-                  Evaluate
+                  Evaluate Prompts
                 </span>
               )}
             </Button>
@@ -604,6 +679,124 @@ const PromptSlot: React.FC<{
     </div>
   );
 };
+
+const PromptPreview: React.FC<{
+  title: string;
+  accent: "indigo" | "purple";
+  blueprint: Blueprint | undefined;
+  version: Version | undefined;
+  blueprintSelected: boolean;
+  versionSelected: boolean;
+  loading: boolean;
+}> = ({ title, accent, blueprint, version, blueprintSelected, versionSelected, loading }) => {
+  const border = accent === "indigo" ? "border-indigo-500/40" : "border-purple-500/40";
+  const tag = accent === "indigo" ? "text-indigo-300" : "text-purple-300";
+  const dot = accent === "indigo" ? "bg-indigo-400" : "bg-purple-400";
+
+  const header = (
+    <div className="flex items-center justify-between gap-2">
+      <div className={`text-[10px] font-bold uppercase tracking-widest ${tag} flex items-center gap-1.5`}>
+        <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+        {title}
+      </div>
+      {version && blueprint && (
+        <div className="text-[10px] text-muted-foreground font-mono truncate max-w-[70%] text-right">
+          {blueprint.name} · V{version.version_number ?? version.id}
+        </div>
+      )}
+    </div>
+  );
+
+  let body: React.ReactNode;
+
+  if (!blueprintSelected) {
+    body = (
+      <PreviewEmptyState
+        icon={<FileText className="h-4 w-4" />}
+        title="Pick a blueprint"
+        hint="Select a blueprint above to load its saved prompts."
+      />
+    );
+  } else if (loading) {
+    body = (
+      <div className="flex flex-col items-center justify-center gap-2 py-8 text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span className="text-[11px]">Loading saved prompts…</span>
+      </div>
+    );
+  } else if (!versionSelected) {
+    body = (
+      <PreviewEmptyState
+        icon={<FileText className="h-4 w-4" />}
+        title="Pick a version"
+        hint="Select a version above to preview its exact prompt content."
+      />
+    );
+  } else if (!version) {
+    body = (
+      <div className="flex items-start gap-2 p-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 text-[11px]">
+        <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+        <span>
+          This version could not be loaded. It may have been deleted. Pick a
+          different version.
+        </span>
+      </div>
+    );
+  } else {
+    const sys = (version.system_prompt || "").trim();
+    const usr = (version.user_prompt || "").trim();
+    body = (
+      <div className="space-y-3">
+        <PromptBlock label="System prompt" text={sys} />
+        <PromptBlock label="User prompt / template" text={usr} />
+      </div>
+    );
+  }
+
+  return (
+    <div className={`rounded-xl border bg-card/40 p-4 space-y-3 ${border}`}>
+      {header}
+      {body}
+    </div>
+  );
+};
+
+const PromptBlock: React.FC<{ label: string; text: string }> = ({ label, text }) => (
+  <div className="space-y-1.5">
+    <div className="flex items-center justify-between">
+      <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+        {label}
+      </div>
+      {text && (
+        <div className="text-[10px] text-muted-foreground/70 font-mono">
+          {text.length.toLocaleString()} chars
+        </div>
+      )}
+    </div>
+    <div
+      className="rounded-lg border border-border/50 bg-card/70 px-3 py-2 text-[11px] font-mono text-foreground whitespace-pre-wrap break-words max-h-64 overflow-y-auto leading-relaxed"
+      // Independent scrolling per block; preserves line breaks via whitespace-pre-wrap.
+    >
+      {text || (
+        <span className="text-muted-foreground italic font-sans">
+          (empty — this version has no {label.toLowerCase()})
+        </span>
+      )}
+    </div>
+  </div>
+);
+
+const PreviewEmptyState: React.FC<{
+  icon: React.ReactNode;
+  title: string;
+  hint: string;
+}> = ({ icon, title, hint }) => (
+  <div className="flex flex-col items-center justify-center gap-1.5 py-8 text-center">
+    <div className="text-muted-foreground">{icon}</div>
+    <div className="text-xs font-semibold text-foreground">{title}</div>
+    <div className="text-[10px] text-muted-foreground max-w-[220px] leading-relaxed">{hint}</div>
+  </div>
+);
 
 const ResultsPanel: React.FC<{ data: EvaluationResponse }> = ({ data }) => {
   const a = data.prompt_a;
