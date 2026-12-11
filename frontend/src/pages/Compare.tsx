@@ -87,10 +87,17 @@ export const Compare: React.FC = () => {
     if (blueprintBId == null) setBlueprintBId(withVersions.id);
   }, [blueprints]);
 
-  // Seed versions from URL params once their list has arrived.
+  // Initial seeding is one-shot per side. Once the user picks a blueprint
+  // (or lands with URL params), we auto-pick a sensible version. From then
+  // on, any blueprint change must clear the version and leave it empty —
+  // never silently reuse an old version from a different blueprint.
+  const versionASeededRef = useRef(false);
+  const versionBSeededRef = useRef(false);
+
   useEffect(() => {
+    if (versionASeededRef.current) return;
     if (!versionsA.length) return;
-    if (versionA?.id && versionsA.some((v) => v.id === versionA.id)) return;
+    versionASeededRef.current = true;
     if (Number.isFinite(urlVA)) {
       const match = versionsA.find((v) => v.id === urlVA);
       if (match) {
@@ -104,8 +111,9 @@ export const Compare: React.FC = () => {
   }, [versionsA]);
 
   useEffect(() => {
+    if (versionBSeededRef.current) return;
     if (!versionsB.length) return;
-    if (versionB?.id && versionsB.some((v) => v.id === versionB.id)) return;
+    versionBSeededRef.current = true;
     if (Number.isFinite(urlVB)) {
       const match = versionsB.find((v) => v.id === urlVB);
       if (match) {
@@ -117,9 +125,8 @@ export const Compare: React.FC = () => {
     setVersionB(versionsB[0]);
   }, [versionsB]);
 
-  // If the versions list changes and the currently-selected version is no
-  // longer in it (blueprint switched, or version deleted), drop it and let
-  // the effect above pick the default.
+  // If a selected version disappears (deleted elsewhere, list refetched),
+  // drop it so the UI shows the empty placeholder and disables actions.
   useEffect(() => {
     if (versionA && versionsA.length && !versionsA.some((v) => v.id === versionA.id)) {
       setVersionA(null);
@@ -153,8 +160,20 @@ export const Compare: React.FC = () => {
   const isSameVersion = !!(versionA && versionB && versionA.id === versionB.id);
   const canCompare = !!(blueprintAId && blueprintBId && versionA && versionB && !isSameVersion);
 
+  // `resultsRef` targets the Concurrent Evaluator results block;
+  // `gitDiffResultsRef` targets the Visual Prompt Comparison card so a
+  // successful Git Diff scrolls the diff itself into view.
   const resultsRef = useRef<HTMLDivElement>(null);
+  const gitDiffResultsRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
+
+  const scrollToGitDiffResults = () => {
+    // Wait for the diff to render before scrolling; isDiffGenerated flips
+    // in the same tick, so defer past the next paint.
+    setTimeout(() => {
+      gitDiffResultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
+  };
 
   // Comparison Mutation (for Concurrent Evaluator ONLY)
   const compareMutation = useMutation({
@@ -197,9 +216,12 @@ export const Compare: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["dashboard-activities"] });
       setIsDiffGenerated(true);
       triggerToast("Visual Git Diff generated and logged.");
+      scrollToGitDiffResults();
     },
     onError: () => {
-      // Even if logging fails, show diff
+      // Even if logging fails, still render the diff client-side so the
+      // user isn't blocked. We DO NOT auto-scroll here — scrolling only
+      // happens on a confirmed success (per spec).
       setIsDiffGenerated(true);
       triggerToast("Visual Git Diff generated (logging failed).");
     }
@@ -239,6 +261,25 @@ export const Compare: React.FC = () => {
       versionA: versionA.id,
       versionB: versionB.id
     });
+  };
+
+  // Changing a blueprint clears ONLY that side's version so the user
+  // cannot submit a stale version id. We also stop future auto-seeding
+  // on that side — once the user has taken control, defaults never win
+  // again. The other side stays untouched.
+  const handleBlueprintAChange = (val: string) => {
+    const id = parseInt(val);
+    if (!Number.isFinite(id) || id === blueprintAId) return;
+    setBlueprintAId(id);
+    setVersionA(null);
+    versionASeededRef.current = true;
+  };
+  const handleBlueprintBChange = (val: string) => {
+    const id = parseInt(val);
+    if (!Number.isFinite(id) || id === blueprintBId) return;
+    setBlueprintBId(id);
+    setVersionB(null);
+    versionBSeededRef.current = true;
   };
 
   // Hand off to the AI Evaluation page with both blueprints and versions
@@ -386,7 +427,7 @@ export const Compare: React.FC = () => {
                     <Select
                       id="bp-a-select"
                       value={blueprintAId ?? ""}
-                      onChange={(e) => setBlueprintAId(parseInt(e.target.value))}
+                      onChange={(e) => handleBlueprintAChange(e.target.value)}
                       className="h-8 text-xs py-0"
                     >
                       {bpLoading ? (
@@ -418,19 +459,24 @@ export const Compare: React.FC = () => {
                       ) : (versionsA || []).length === 0 ? (
                         <option value="">No versions yet</option>
                       ) : (
-                        (versionsA || []).map((v) => {
-                          const vLabel = getVersionLabel(v.version_number);
-                          let memo = "";
-                          try {
-                            const params = JSON.parse(v.parameters_json || "{}");
-                            if (params.tag) memo = params.tag;
-                          } catch {}
-                          return (
-                            <option key={v.id} value={v.id}>
-                              {vLabel}{memo ? ` — ${memo}` : ""}
-                            </option>
-                          );
-                        })
+                        <>
+                          <option value="" disabled>
+                            Select Version
+                          </option>
+                          {(versionsA || []).map((v) => {
+                            const vLabel = getVersionLabel(v.version_number);
+                            let memo = "";
+                            try {
+                              const params = JSON.parse(v.parameters_json || "{}");
+                              if (params.tag) memo = params.tag;
+                            } catch {}
+                            return (
+                              <option key={v.id} value={v.id}>
+                                {vLabel}{memo ? ` — ${memo}` : ""}
+                              </option>
+                            );
+                          })}
+                        </>
                       )}
                     </Select>
                   </div>
@@ -454,7 +500,7 @@ export const Compare: React.FC = () => {
                     <Select
                       id="bp-b-select"
                       value={blueprintBId ?? ""}
-                      onChange={(e) => setBlueprintBId(parseInt(e.target.value))}
+                      onChange={(e) => handleBlueprintBChange(e.target.value)}
                       className="h-8 text-xs py-0"
                     >
                       {bpLoading ? (
@@ -486,19 +532,24 @@ export const Compare: React.FC = () => {
                       ) : (versionsB || []).length === 0 ? (
                         <option value="">No versions yet</option>
                       ) : (
-                        (versionsB || []).map((v) => {
-                          const vLabel = getVersionLabel(v.version_number);
-                          let memo = "";
-                          try {
-                            const params = JSON.parse(v.parameters_json || "{}");
-                            if (params.tag) memo = params.tag;
-                          } catch {}
-                          return (
-                            <option key={v.id} value={v.id}>
-                              {vLabel}{memo ? ` — ${memo}` : ""}
-                            </option>
-                          );
-                        })
+                        <>
+                          <option value="" disabled>
+                            Select Version
+                          </option>
+                          {(versionsB || []).map((v) => {
+                            const vLabel = getVersionLabel(v.version_number);
+                            let memo = "";
+                            try {
+                              const params = JSON.parse(v.parameters_json || "{}");
+                              if (params.tag) memo = params.tag;
+                            } catch {}
+                            return (
+                              <option key={v.id} value={v.id}>
+                                {vLabel}{memo ? ` — ${memo}` : ""}
+                              </option>
+                            );
+                          })}
+                        </>
                       )}
                     </Select>
                   </div>
@@ -552,7 +603,7 @@ export const Compare: React.FC = () => {
           </CardContent>
         </Card>
 
-        <Card className="glass-card shadow-none">
+        <Card ref={gitDiffResultsRef} className="glass-card shadow-none scroll-mt-6">
           <CardHeader className="p-4 border-b border-border/50 select-none">
             <CardTitle className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
               <FileText className="h-4 w-4 text-primary" />
