@@ -167,13 +167,23 @@ export const Compare: React.FC = () => {
   const gitDiffResultsRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
 
-  const scrollToGitDiffResults = () => {
-    // Wait for the diff to render before scrolling; isDiffGenerated flips
-    // in the same tick, so defer past the next paint.
-    setTimeout(() => {
-      gitDiffResultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 120);
-  };
+  // Scroll to the diff whenever it transitions from hidden to visible.
+  // Tying this to the `isDiffGenerated` flip (rather than the mutation's
+  // onSuccess) means the scroll fires on the success path AND on the
+  // logging-failed-but-diff-still-rendered path, so the user never has
+  // to scroll by hand. Two rAFs + a small timeout make sure the diff
+  // nodes have actually mounted first.
+  useEffect(() => {
+    if (!isDiffGenerated) return;
+    const node = gitDiffResultsRef.current;
+    if (!node) return;
+    const raf1 = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        node.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+    return () => window.cancelAnimationFrame(raf1);
+  }, [isDiffGenerated]);
 
   // Comparison Mutation (for Concurrent Evaluator ONLY)
   const compareMutation = useMutation({
@@ -214,14 +224,14 @@ export const Compare: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard-activities"] });
+      // Scroll is handled by the isDiffGenerated effect above so the
+      // same code path runs whether backend logging succeeded or not.
       setIsDiffGenerated(true);
       triggerToast("Visual Git Diff generated and logged.");
-      scrollToGitDiffResults();
     },
     onError: () => {
-      // Even if logging fails, still render the diff client-side so the
-      // user isn't blocked. We DO NOT auto-scroll here — scrolling only
-      // happens on a confirmed success (per spec).
+      // Still render the diff client-side so a failed history-log doesn't
+      // block the user. The scroll effect below reacts to isDiffGenerated.
       setIsDiffGenerated(true);
       triggerToast("Visual Git Diff generated (logging failed).");
     }
@@ -574,7 +584,9 @@ export const Compare: React.FC = () => {
               <Button
                 onClick={handleEvaluateGitDiff}
                 disabled={!canCompare || gitDiffMutation.isPending}
-                className="gap-2 bg-primary hover:bg-primary/95 text-white h-9 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed px-4"
+                isLoading={gitDiffMutation.isPending}
+                className="gap-2 bg-primary hover:bg-primary/90 text-white h-9 text-xs font-semibold px-4 shadow-md shadow-primary/30 ring-1 ring-primary/40 disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none disabled:ring-0"
+                title={!canCompare ? "Pick a version for both Blueprint A and Blueprint B (and make them different)" : "Compare these two prompt versions"}
               >
                 <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" />
                 Evaluate Git Diff
