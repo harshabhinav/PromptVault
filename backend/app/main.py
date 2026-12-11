@@ -3,10 +3,13 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from datetime import datetime
-from fastapi import FastAPI, status
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlmodel import Session, select
-from app.database.connection import init_db, engine
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import Response
+from sqlmodel import Session, select  # noqa: F401 -- used by seed helper
+from app.config.settings import settings
+from app.database.connection import init_db, engine  # noqa: F401 -- engine kept for seed helper
 from app.models.blueprint import Blueprint
 from app.models.version import Version
 from app.models.test_case import TestCase
@@ -21,15 +24,30 @@ from app.routes.settings import router as settings_router
 from app.routes.auth import router as auth_router
 from app.routes.extension import router as extension_router
 from app.routes.evaluation import router as evaluation_router
+from app.middleware.rate_limit import install_rate_limiter
+
+_IS_PROD = settings.ENVIRONMENT in ("production", "prod")
 
 app = FastAPI(
     title="PromptVault REST API",
     description="Backend services for Versioning, Comparing, and Improving AI Prompts.",
-    version="1.0.0"
+    version="1.0.0",
+    # Swagger & ReDoc leak the full API surface. Keep them only in dev.
+    docs_url=None if _IS_PROD else "/docs",
+    redoc_url=None if _IS_PROD else "/redoc",
+    openapi_url=None if _IS_PROD else "/openapi.json",
 )
 
-# CORS Configuration
-origins = [
+install_rate_limiter(app)
+
+# ─── CORS: explicit allowlist, no open regex ────────────────────────────────
+# allow_credentials=True combined with a wildcard origin (or a broad
+# https://*.vercel.app regex) lets any attacker-controlled site make
+# authenticated requests on behalf of signed-in users. Only list the exact
+# origins the UI and extension actually use, plus any extras supplied via
+# the ALLOWED_ORIGINS env var.
+
+_DEFAULT_ORIGINS = [
     "http://localhost:5173",
     "http://localhost:3000",
     "http://localhost:3001",
@@ -38,15 +56,50 @@ origins = [
     "http://127.0.0.1:3001",
     "https://promptvault-sigma-one.vercel.app",
 ]
+_env_origins = [o.strip() for o in (settings.ALLOWED_ORIGINS or "").split(",") if o.strip()]
+origins = list(dict.fromkeys(_DEFAULT_ORIGINS + _env_origins))
+
+# Chrome extension origins are "chrome-extension://<id>". Pin the exact
+# extension id(s) via env instead of accepting any extension.
+_extension_origin_regex = os.getenv("EXTENSION_ORIGIN_REGEX", "").strip() or None
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_origin_regex=r"(http://(localhost|127\.0\.0\.1):\d+|chrome-extension://[a-z]+|https://.*\.vercel\.app)",
+    allow_origin_regex=_extension_origin_regex,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With"],
+    max_age=600,
 )
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Add baseline security headers to every response.
+
+    CSP is intentionally applied only to the API responses (which are JSON),
+    not to the static SPA; Vercel serves the SPA itself. Frame-blocking and
+    MIME-sniffing protections are still useful here because the API can be
+    embedded or opened directly in a browser.
+    """
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "same-site")
+        if _IS_PROD:
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=63072000; includeSubDomains; preload",
+            )
+        return response
+
+
+app.add_middleware(SecurityHeadersMiddleware)
 
 @app.on_event("startup")
 def on_startup():

@@ -14,6 +14,8 @@ security = HTTPBearer(auto_error=False)
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json" if SUPABASE_URL else None
+SUPABASE_ISSUER = f"{SUPABASE_URL}/auth/v1" if SUPABASE_URL else None
+SUPABASE_AUDIENCE = os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated")
 _JWKS_CACHE: dict = {"keys": None, "fetched_at": 0.0}
 _JWKS_TTL_SECONDS = 600
 
@@ -82,25 +84,49 @@ def _jwk_for_kid(kid: Optional[str]) -> Optional[dict]:
     return None
 
 
+_ASYMMETRIC_ALGS = {"ES256", "ES384", "ES512", "RS256", "RS384", "RS512"}
+
+
 def _decode_token(token: str) -> dict:
     try:
         header = jwt.get_unverified_header(token)
     except Exception as e:
         raise JWTError(f"Malformed token header: {e}")
 
-    alg = header.get("alg") or settings.JWT_ALGORITHM
+    alg = header.get("alg")
+    if not alg:
+        raise JWTError("Missing alg in token header")
+    if alg == "none":
+        raise JWTError("Unsigned tokens are not accepted")
+
     kid = header.get("kid")
 
-    if alg in ("ES256", "ES384", "ES512", "RS256", "RS384", "RS512"):
+    if alg in _ASYMMETRIC_ALGS:
         key = _jwk_for_kid(kid)
         if not key:
             raise JWTError("No JWKS key found for token kid")
-        return jwt.decode(token, key, algorithms=[alg], options={"verify_aud": False})
+        payload = jwt.decode(
+            token,
+            key,
+            algorithms=[alg],
+            audience=SUPABASE_AUDIENCE,
+            issuer=SUPABASE_ISSUER,
+            options={"verify_aud": bool(SUPABASE_AUDIENCE), "verify_iss": bool(SUPABASE_ISSUER)},
+        )
+        return payload
 
+    # Symmetric fallback (legacy HS256 tokens signed by this backend).
+    # Only accept the explicitly-configured algorithm; never derive it from the
+    # token header (prevents alg-confusion when SUPABASE_URL is misconfigured).
+    expected_alg = settings.JWT_ALGORITHM
+    if expected_alg in _ASYMMETRIC_ALGS:
+        raise JWTError("Symmetric token rejected under asymmetric policy")
+    if alg != expected_alg:
+        raise JWTError("Unexpected token algorithm")
     return jwt.decode(
         token,
         settings.JWT_SECRET,
-        algorithms=[settings.JWT_ALGORITHM],
+        algorithms=[expected_alg],
         options={"verify_aud": False},
     )
 

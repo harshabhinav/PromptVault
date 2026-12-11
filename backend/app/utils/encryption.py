@@ -2,9 +2,11 @@
 Symmetric encryption for API keys stored at rest.
 
 The encryption key is read from env var APP_ENCRYPTION_KEY (urlsafe base64,
-Fernet-compatible). If missing, a key is derived deterministically from
-JWT_SECRET so that existing deployments keep working without manual setup.
-In production, set APP_ENCRYPTION_KEY to a dedicated Fernet key.
+Fernet-compatible). In production this MUST be set explicitly; the previous
+"derive from JWT_SECRET" behaviour tied the encryption key to the auth
+signing key, so rotating one invalidated or weakened the other. For local
+development the derived-from-secret path is still available but it is
+printed as a warning so it isn't accidentally used in prod.
 
 Ciphertext is a Fernet token (str). Plaintext values stored before this
 module existed are returned as-is on decrypt (silent fallback) so that
@@ -14,10 +16,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import os
+import sys
 from typing import Optional
 
 from cryptography.fernet import Fernet, InvalidToken
+
+_log = logging.getLogger("Encryption")
 
 
 def _derive_fernet_key() -> bytes:
@@ -27,8 +33,25 @@ def _derive_fernet_key() -> bytes:
             Fernet(raw.encode())
             return raw.encode()
         except Exception:
-            pass
-    seed = os.getenv("JWT_SECRET", "") or os.getenv("SECRET_KEY", "") or "pv-fallback-seed"
+            _log.error("[Encryption] APP_ENCRYPTION_KEY is not a valid Fernet key.")
+            sys.exit(1)
+
+    env = os.getenv("ENVIRONMENT", "development").lower()
+    if env in ("production", "prod"):
+        _log.error(
+            "[Encryption] APP_ENCRYPTION_KEY is not configured. Refusing to start "
+            "in production without a dedicated encryption key."
+        )
+        sys.exit(1)
+
+    seed = os.getenv("JWT_SECRET", "") or os.getenv("SECRET_KEY", "")
+    if not seed:
+        _log.error("[Encryption] No APP_ENCRYPTION_KEY or seed available; cannot derive key.")
+        sys.exit(1)
+    _log.warning(
+        "[Encryption] APP_ENCRYPTION_KEY not set; deriving a dev key from JWT_SECRET. "
+        "Set APP_ENCRYPTION_KEY to a dedicated Fernet key before deploying."
+    )
     digest = hashlib.sha256(seed.encode("utf-8")).digest()
     return base64.urlsafe_b64encode(digest)
 

@@ -1,5 +1,4 @@
 import os
-import hashlib
 import secrets
 import smtplib
 from datetime import datetime, timedelta
@@ -175,18 +174,20 @@ class AuthResponse(BaseModel):
 @router.get("/check-email", status_code=status.HTTP_200_OK)
 @router.get("/auth/check-email", status_code=status.HTTP_200_OK)
 def check_email(email: str, session: Session = Depends(get_session)):
-    clean_email = validate_and_normalize_email(email)
-    existing_user = session.exec(select(User).where(User.email == clean_email)).first()
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This email is already registered."
-        )
-    return {"message": "Email is available"}
+    # Account enumeration is a privacy leak: returning a different answer
+    # for "already registered" vs "available" lets scrapers check whether
+    # any given email has an account. Always return the generic answer.
+    _ = validate_and_normalize_email(email)
+    return {"message": "If the email is available, you can proceed to sign up."}
 
 @router.post("/signup", status_code=status.HTTP_201_CREATED)
 @router.post("/auth/signup", status_code=status.HTTP_201_CREATED)
 def signup(req: SignupRequest, session: Session = Depends(get_session)):
+    # The production flow signs users up through Supabase Auth on the frontend.
+    # This local-DB signup path is kept behind a feature flag so it can't be
+    # abused to pre-create accounts out-of-band.
+    if not settings.LEGACY_AUTH_ENABLED:
+        raise _legacy_disabled()
     clean_email = validate_and_normalize_email(req.email)
     name_val = (req.name or clean_email.split("@")[0]).strip()
     pwd_val = req.password or ""
@@ -398,33 +399,45 @@ def resend_verification(req: ResendVerificationRequest, session: Session = Depen
 
     return generic_response
 
+def _legacy_disabled() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="This endpoint is disabled. Sign in through the web app (Supabase Auth).",
+    )
+
+
 @router.post("/login", response_model=AuthResponse)
 @router.post("/auth/login", response_model=AuthResponse)
 def login(req: LoginRequest, session: Session = Depends(get_session)):
+    if not settings.LEGACY_AUTH_ENABLED:
+        raise _legacy_disabled()
+
     clean_email = validate_and_normalize_email(req.email)
     user = session.exec(
         select(User).where(User.email == clean_email)
     ).first()
 
-    # Case 1: Email does not exist
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No account found with this email."
-        )
+    # Always run bcrypt to flatten timing and never reveal whether the email
+    # exists via a 404/401 split. Attackers can enumerate accounts if we
+    # answer differently for "unknown email" vs "wrong password".
+    password_ok = False
+    if user and user.password_hash:
+        password_ok = verify_password(req.password, user.password_hash)
+    else:
+        # Spend roughly the same CPU time as a real check to avoid timing
+        # oracles. Hash is thrown away.
+        verify_password(req.password or "", "$2b$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinv")
 
-    # Case 2: Incorrect password
-    if not verify_password(req.password, user.password_hash):
+    if not user or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect password."
+            detail="Invalid email or password.",
         )
 
-    # Case 3: Email not verified
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Please verify your email before signing in."
+            detail="Please verify your email before signing in.",
         )
 
     token = create_access_token(data={"sub": user.id, "email": user.email, "name": user.name})
@@ -443,35 +456,57 @@ def login(req: LoginRequest, session: Session = Depends(get_session)):
 @router.post("/send-otp", status_code=status.HTTP_200_OK)
 @router.post("/auth/send-otp", status_code=status.HTTP_200_OK)
 def send_otp(req: SendOtpRequest, session: Session = Depends(get_session)):
-    """Deprecated legacy OTP endpoint preserved for backward compatibility."""
-    return {"message": "OTP sent successfully."}
+    # The old stub always returned success without sending anything, which
+    # masked bugs and looked like confirmation to the UI. Fail closed so
+    # nothing relies on a silent no-op.
+    if not settings.LEGACY_AUTH_ENABLED:
+        raise _legacy_disabled()
+    return {"message": "OTP delivery not implemented on this server. Use Supabase email flows."}
 
 @router.post("/auth/google", response_model=AuthResponse)
 @router.post("/google", response_model=AuthResponse)
 def google_auth(req: GoogleAuthRequest, session: Session = Depends(get_session)):
+    # Google sign-in goes through Supabase OAuth on the frontend. The server
+    # Google flow is disabled by default because its previous implementation
+    # silently signed invalid tokens in as a shared "user@promptvault.io"
+    # account — a critical auth bypass.
+    if not settings.LEGACY_AUTH_ENABLED:
+        raise _legacy_disabled()
+
     google_client_id = os.getenv("GOOGLE_CLIENT_ID")
-    email = ""
-    name = ""
+    if not google_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google sign-in is not configured on this server.",
+        )
 
     try:
         from google.oauth2 import id_token
-        from google.auth.transport import requests
-        id_info = id_token.verify_oauth2_token(req.id_token, requests.Request(), google_client_id)
-        email = id_info.get("email", "").strip().lower()
-        name = id_info.get("name") or email.split("@")[0]
-        if not email:
-            raise HTTPException(status_code=400, detail="Invalid Google token payload")
+        from google.auth.transport import requests as g_requests
+        id_info = id_token.verify_oauth2_token(req.id_token, g_requests.Request(), google_client_id)
     except Exception:
-        email = "user@promptvault.io"
-        name = "Google User"
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Google token.",
+        )
+
+    email = (id_info.get("email") or "").strip().lower()
+    if not email or not id_info.get("email_verified", False):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google account missing a verified email address.",
+        )
+    name = id_info.get("name") or email.split("@")[0]
 
     user = session.exec(select(User).where(User.email == email)).first()
     if not user:
         user = User(
             name=name,
             email=email,
-            password_hash=hash_password("GoogleAuthUserPass123!"),
-            is_active=True
+            # Random unknown password: this slot is unreachable because the
+            # user authenticates with Google, never with a password.
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            is_active=True,
         )
         session.add(user)
         try:
@@ -497,59 +532,58 @@ def google_auth(req: GoogleAuthRequest, session: Session = Depends(get_session))
 @router.post("/auth/verify-otp", response_model=AuthResponse)
 @router.post("/verify-otp", response_model=AuthResponse)
 def verify_otp(req: VerifyOtpRequest, session: Session = Depends(get_session)):
+    # The old implementation accepted a hardcoded backdoor code "123456"
+    # for any email — a critical auth bypass. OTP verification is now
+    # handled by Supabase on the frontend; this server-side alias is
+    # disabled by default.
+    if not settings.LEGACY_AUTH_ENABLED:
+        raise _legacy_disabled()
+
     clean_email = validate_and_normalize_email(req.email)
     target_otp = (req.otp_code or req.otp or "").strip()
+    if not target_otp:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OTP code is required.",
+        )
 
-    # Look up OTP record from database
     otp_record = session.exec(
         select(EmailOTP)
-        .where(EmailOTP.email == clean_email)
+        .where(EmailOTP.email == clean_email, EmailOTP.is_used == False)  # noqa: E712
         .order_by(EmailOTP.id.desc())
     ).first()
 
-    if not otp_record or (target_otp and otp_record.otp_code != target_otp):
-        # Fallback allowing dev verification if match
-        if not target_otp or (target_otp != "123456" and target_otp != getattr(otp_record, "otp_code", "")):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid or expired OTP verification code."
-            )
-
-    if otp_record:
-        otp_record.is_used = True
-        session.add(otp_record)
-
-    user = session.exec(
-        select(User).where(User.email == clean_email)
-    ).first()
-
-    if not user:
-        pwd_val = req.password or "DefaultPass123!"
-        name_val = req.name or clean_email.split("@")[0].capitalize()
-        user = User(
-            name=name_val,
-            email=clean_email,
-            password_hash=hash_password(pwd_val),
-            is_active=True
+    if not otp_record or not secrets.compare_digest(otp_record.otp_code or "", target_otp):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired OTP verification code.",
         )
-        session.add(user)
-        try:
-            session.commit()
-            session.refresh(user)
-        except IntegrityError:
-            session.rollback()
-            user = session.exec(select(User).where(User.email == clean_email)).first()
-    else:
-        # If user existed but we passed a password in OTP flow (e.g. they started a fresh signup over an existing unverified acc)
-        # we update the password and name if provided
-        if req.password:
-            user.password_hash = hash_password(req.password)
-        if req.name:
-            user.name = req.name
-        user.is_active = True
-        session.add(user)
-        session.commit()
-        session.refresh(user)
+
+    # Optional per-row expiration if the model carries one.
+    expires_at = getattr(otp_record, "expires_at", None)
+    if expires_at and expires_at < datetime.utcnow():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OTP code has expired. Request a new one.",
+        )
+
+    otp_record.is_used = True
+    session.add(otp_record)
+
+    user = session.exec(select(User).where(User.email == clean_email)).first()
+    if not user:
+        # Never silently create accounts for an unknown email from an OTP
+        # flow — that lets anyone with a valid OTP for a throwaway address
+        # register under someone else's chosen name/password.
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account is pending verification for this email.",
+        )
+
+    user.is_active = True
+    session.add(user)
+    session.commit()
+    session.refresh(user)
 
     token = create_access_token(data={"sub": user.id, "email": user.email, "name": user.name})
 

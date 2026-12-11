@@ -56,6 +56,21 @@ def log_git_diff_comparison(
     Logs a successful Git Difference visual comparison into the database.
     This ensures the 'Comparison Runs' metric increments.
     """
+    # Verify ownership before logging to prevent attackers from inflating
+    # other users' comparison counts or leaking references to blueprints
+    # they can't see.
+    from fastapi import HTTPException
+    bp = session.get(Blueprint, data.blueprintId)
+    if not bp or (bp.user_id and bp.user_id != current_user.id):
+        raise HTTPException(status_code=404, detail="Blueprint not found.")
+
+    for vid in (data.versionA, data.versionB):
+        v = session.get(Version, vid)
+        if not v or (v.user_id and v.user_id != current_user.id):
+            raise HTTPException(status_code=404, detail="Version not found.")
+        if v.blueprint_id != data.blueprintId:
+            raise HTTPException(status_code=400, detail="Version does not belong to the given blueprint.")
+
     comp = Comparison(
         user_id=current_user.id,
         blueprint_id=data.blueprintId,
