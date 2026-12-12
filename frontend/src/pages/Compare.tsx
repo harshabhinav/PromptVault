@@ -3,7 +3,7 @@ import { useSearchParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowRightLeft, Play, Sparkles, AlertCircle, Clock, Zap, Columns, Layers, ThumbsUp, ThumbsDown, Eye, CheckSquare, Download, Printer, GitCommit, FileText, Check, AlertTriangle, CheckCircle2, XCircle, Scale, ArrowRight, LayoutGrid
+  ArrowRightLeft, Play, Sparkles, AlertCircle, Clock, Zap, Columns, Layers, ThumbsUp, ThumbsDown, Eye, CheckSquare, Download, Printer, GitCommit, FileText, Check, AlertTriangle, CheckCircle2, XCircle, Scale, ArrowRight
 } from "lucide-react";
 import { blueprintApi, versionApi, compareApi, Blueprint, Version, CompareResponse, VersionScores } from "../services/api";
 import { PromptDiff } from "../components/PromptDiff";
@@ -422,33 +422,6 @@ export const Compare: React.FC = () => {
           </div>
         </div>
 
-        {!bpLoading && blueprints.length === 0 && (
-          <Card className="glass-card shadow-none shrink-0 select-none">
-            <CardContent className="p-10 flex flex-col items-center justify-center text-center gap-3">
-              <div className="h-12 w-12 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300">
-                <LayoutGrid className="h-5 w-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-sm font-bold text-foreground">No blueprints yet</h3>
-                <p className="text-xs text-muted-foreground max-w-sm leading-relaxed">
-                  Create a prompt blueprint and save at least two
-                  versions. Once you do, pick two versions here to see
-                  the Git-style diff side by side.
-                </p>
-              </div>
-              <Button
-                size="sm"
-                onClick={() => navigate("/dashboard")}
-                className="mt-1 h-8 text-xs font-semibold bg-gradient-to-r from-indigo-600 to-purple-600 hover:brightness-110 text-white shadow-md shadow-indigo-500/20 gap-1.5"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                Create your first blueprint
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-
-        {(bpLoading || blueprints.length > 0) && (
         <Card className="glass-card shadow-none shrink-0 select-none">
           <CardContent className="p-4 space-y-4 text-xs">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -646,7 +619,6 @@ export const Compare: React.FC = () => {
             )}
           </CardContent>
         </Card>
-        )}
 
         <Card ref={gitDiffResultsRef} className="glass-card shadow-none scroll-mt-6">
           <CardHeader className="p-4 border-b border-border/50 select-none">
