@@ -8,7 +8,7 @@ from app.models.blueprint import Blueprint
 from app.models.version import Version
 from app.models.test_case import TestCase
 from app.models.comparison import Comparison
-from app.services.evaluation_metrics import average_ai_score
+from app.services.evaluation_metrics import successful_test_count, average_ai_score
 from app.auth.security import get_current_user, AuthenticatedUser
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
@@ -62,15 +62,13 @@ def get_dashboard_stats(
         select(func.count(TestCase.id)).where(TestCase.user_id == current_user.id)
     ).first() or 0
 
-    # 4. Comparison Runs — number of logged Comparison rows owned by this
-    # user. Counts every successful Git Diff (and legacy "version"-type)
-    # comparison. This is the exact set the Comparison History modal on
-    # the Dashboard shows, so the tile count and the modal list always
-    # agree. Deleting a comparison (via Clear Comparison History on the
-    # modal) immediately drops this count.
-    total_comparisons = session.exec(
-        select(func.count(Comparison.id)).where(Comparison.user_id == current_user.id)
-    ).first() or 0
+    # 4. Comparison Runs — number of successful AI evaluation test executions
+    # owned by this user. Derived live from the EvaluationSession table so
+    # deleting an evaluation (or clearing all history) immediately removes
+    # its contribution. Static evaluations contribute 1 each; performance
+    # evaluations contribute one per test input whose A and B generations
+    # both succeeded.
+    total_comparisons = successful_test_count(session, current_user.id)
 
     # 5. Regression Warnings for user
     regression_warnings = session.exec(
