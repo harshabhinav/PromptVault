@@ -41,8 +41,11 @@ export const Evaluate: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Deep-link hydration: the Git Diff page hands off a comparison via
-  //   /ai-evaluation?blueprintA=<id>&versionA=<id>&blueprintB=<id>&versionB=<id>
-  // Parse once per mount so the user only has to click Evaluate.
+  //   /ai-evaluation?blueprintA=<id>&versionA=<id>&blueprintB=<id>&versionB=<id>&auto=1
+  // Parse once per mount. `auto=1` means fire the evaluation as soon as
+  // both prompt previews resolve; the flag is stripped from the URL
+  // before the request goes out so refreshing the results page never
+  // re-runs the evaluation.
   const urlHydration = useMemo(() => {
     const read = (key: string) => {
       const v = parseInt(searchParams.get(key) || "", 10);
@@ -53,6 +56,7 @@ export const Evaluate: React.FC = () => {
       versionA: read("versionA"),
       blueprintB: read("blueprintB"),
       versionB: read("versionB"),
+      auto: searchParams.get("auto") === "1",
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -85,6 +89,11 @@ export const Evaluate: React.FC = () => {
   const [latest, setLatest] = useState<EvaluationResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const resultsRef = useRef<HTMLDivElement | null>(null);
+  // Guards the auto-run path. Flipped to true the moment we either
+  // dispatch the evaluation or decide we can't (missing version,
+  // same-version pair, no params). Nothing re-fires in the same
+  // mount, no matter how many re-renders happen.
+  const autoRunFiredRef = useRef<boolean>(false);
 
   // After a fresh evaluation lands (runMutation sets `latest`), scroll the
   // results panel into view. Keyed on `latest.id` so that opening an older
@@ -145,6 +154,75 @@ export const Evaluate: React.FC = () => {
   const sameVersionSelected =
     !!versionAId && !!versionBId && versionAId === versionBId;
   const canEvaluate = bothVersionsLoaded && !sameVersionSelected;
+
+  // Auto-run flow handed off from the Git Diff page. Fires exactly
+  // once per mount, once every precondition is true:
+  //   - ?auto=1 was on the URL at mount
+  //   - the provider is configured
+  //   - both blueprint rows are the user's (list already scoped to them)
+  //   - both version lists have finished loading
+  //   - both selected versions actually exist in those lists (ownership)
+  //   - the two versions are distinct
+  //   - the default parameter set has seeded
+  // On any failed precondition that can't recover (missing/unowned
+  // version, same-version pair), we set an error and flip the ref so
+  // nothing retries. On success, we strip `auto` from the URL first
+  // so a refresh on the results view never re-runs the evaluation.
+  useEffect(() => {
+    if (!urlHydration.auto) return;
+    if (autoRunFiredRef.current) return;
+    if (!providerStatus?.configured) return;
+
+    const bpA = blueprints.find((bp) => bp.id === urlHydration.blueprintA);
+    const bpB = blueprints.find((bp) => bp.id === urlHydration.blueprintB);
+    if (!bpA || !bpB) {
+      // Blueprints list still loading, or one of them isn't owned by
+      // this user. Wait for the list; if it's loaded and still missing,
+      // surface an error and stop.
+      if (blueprints.length > 0) {
+        autoRunFiredRef.current = true;
+        setErrorMessage(
+          "One of the selected blueprints is unavailable. Pick a pair manually."
+        );
+      }
+      return;
+    }
+
+    if (versionsALoading || versionsBLoading) return;
+
+    if (!selectedVersionA || !selectedVersionB) {
+      autoRunFiredRef.current = true;
+      setErrorMessage(
+        "Could not load one of the selected prompt versions. Pick them manually."
+      );
+      return;
+    }
+
+    if (sameVersionSelected) {
+      autoRunFiredRef.current = true;
+      setErrorMessage("Prompt A and Prompt B must be different versions.");
+      return;
+    }
+
+    if (selectedParams.size === 0) return;
+
+    autoRunFiredRef.current = true;
+    const next = new URLSearchParams(searchParams);
+    next.delete("auto");
+    setSearchParams(next, { replace: true });
+    runMutation.mutate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    urlHydration.auto,
+    providerStatus?.configured,
+    blueprints,
+    versionsALoading,
+    versionsBLoading,
+    selectedVersionA,
+    selectedVersionB,
+    sameVersionSelected,
+    selectedParams.size,
+  ]);
 
   const toggleParam = (p: string) => {
     setSelectedParams((prev) => {

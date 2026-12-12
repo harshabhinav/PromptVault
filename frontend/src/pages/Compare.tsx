@@ -304,6 +304,11 @@ export const Compare: React.FC = () => {
       versionA: String(versionA.id),
       blueprintB: String(blueprintBId),
       versionB: String(versionB.id),
+      // Tells Evaluate.tsx to fire the evaluation automatically once
+      // both prompt previews resolve. The flag is stripped from the
+      // URL before the request goes out, so a browser refresh on the
+      // results page does not re-run the evaluation.
+      auto: "1",
     });
     navigate(`/ai-evaluation?${params.toString()}`);
   };
