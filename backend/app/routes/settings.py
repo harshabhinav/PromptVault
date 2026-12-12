@@ -113,8 +113,8 @@ def delete_api_key(
 
 
 class AccountResetRequest(BaseModel):
+    password: str
     confirmation_phrase: str
-    password: Optional[str] = None
 
 
 class AccountResetResponse(BaseModel):
@@ -139,12 +139,30 @@ def reset_account(
     own PostgreSQL tables is removed, and only for ``current_user.id``.
     Cross-user data is never touched (every DELETE is scoped by user_id).
     """
+    # Cheap checks first so we don't call Supabase for obviously-bad input.
     if (body.confirmation_phrase or "").strip() != REQUIRED_CONFIRMATION_PHRASE:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": "confirmation_phrase_mismatch",
                 "message": f'Type exactly "{REQUIRED_CONFIRMATION_PHRASE}" to confirm.',
+            },
+        )
+    if not (body.password or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "error": "password_required",
+                "message": "Enter your PromptVault account password.",
+            },
+        )
+
+    if not verify_supabase_password(current_user.email, body.password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "error": "invalid_password",
+                "message": "Wrong password. Enter your current PromptVault password.",
             },
         )
 
