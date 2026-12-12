@@ -46,15 +46,30 @@ def verify_supabase_password(email: str, password: str) -> bool:
     treating it as a bad password.
     """
     supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
-    anon_key = os.getenv("SUPABASE_ANON_KEY", "").strip()
+    # Accept either the backend-specific name or the Vite-prefixed name the
+    # frontend already uses — on Vercel the project's env vars are visible
+    # to functions regardless of prefix, so operators only need one of
+    # these set. The anon key is public by design (ships to every browser).
+    anon_key = (
+        os.getenv("SUPABASE_ANON_KEY", "").strip()
+        or os.getenv("VITE_SUPABASE_ANON_KEY", "").strip()
+        or os.getenv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "").strip()
+    )
 
     if not supabase_url or not anon_key:
         logger.error(
-            "verify_supabase_password: SUPABASE_URL or SUPABASE_ANON_KEY missing"
+            "verify_supabase_password: SUPABASE_URL or anon key missing "
+            "(tried SUPABASE_ANON_KEY, VITE_SUPABASE_ANON_KEY, NEXT_PUBLIC_SUPABASE_ANON_KEY)"
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Password verification is not configured on the server.",
+            detail={
+                "error": "password_verification_unavailable",
+                "message": (
+                    "Password verification is not configured. Set "
+                    "SUPABASE_ANON_KEY in the backend environment."
+                ),
+            },
         )
 
     url = f"{supabase_url}/auth/v1/token?grant_type=password"
