@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Sparkles, Trophy, AlertCircle, CheckCircle2, Loader2, Plus, Trash2,
   History, Scale, Beaker, BarChart3, Lightbulb, KeyRound, X, FileText,
+  LayoutGrid,
 } from "lucide-react";
 import {
   blueprintApi,
@@ -61,7 +62,7 @@ export const Evaluate: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { data: blueprints = [] } = useQuery<Blueprint[]>({
+  const { data: blueprints = [], isLoading: blueprintsLoading } = useQuery<Blueprint[]>({
     queryKey: ["blueprints"],
     queryFn: blueprintApi.list,
   });
@@ -367,6 +368,9 @@ export const Evaluate: React.FC = () => {
       {/* Setup card */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
+          {!blueprintsLoading && blueprints.length === 0 ? (
+            <NoBlueprintsEmptyState onCreate={() => navigate("/dashboard")} />
+          ) : (
           <div className="rounded-2xl border border-border/70 bg-card/60 backdrop-blur-xl p-5 space-y-5">
             {/* Mode switcher */}
             <div className="flex items-center justify-between gap-3">
@@ -579,6 +583,7 @@ export const Evaluate: React.FC = () => {
               )}
             </Button>
           </div>
+          )}
 
           {/* Results */}
           <div ref={resultsRef} className="scroll-mt-6">
@@ -743,6 +748,30 @@ export const Evaluate: React.FC = () => {
 };
 
 // ---------- subcomponents ----------
+
+const NoBlueprintsEmptyState: React.FC<{ onCreate: () => void }> = ({ onCreate }) => (
+  <div className="rounded-2xl border border-border/70 bg-card/60 backdrop-blur-xl p-10 flex flex-col items-center justify-center text-center gap-3">
+    <div className="h-12 w-12 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300">
+      <LayoutGrid className="h-5 w-5" />
+    </div>
+    <div className="space-y-1">
+      <h3 className="text-sm font-bold text-foreground">No blueprints yet</h3>
+      <p className="text-xs text-muted-foreground max-w-sm leading-relaxed">
+        Create a prompt blueprint and save at least one version. Once
+        you do, pick two versions here and AI Evaluation will judge
+        them on the ten rubric parameters.
+      </p>
+    </div>
+    <Button
+      size="sm"
+      onClick={onCreate}
+      className="mt-1 h-8 text-xs font-semibold bg-gradient-to-r from-indigo-600 to-purple-600 hover:brightness-110 text-white shadow-md shadow-indigo-500/20 gap-1.5"
+    >
+      <Sparkles className="h-3.5 w-3.5" />
+      Create your first blueprint
+    </Button>
+  </div>
+);
 
 const PromptSlot: React.FC<{
   title: string;
