@@ -26,9 +26,11 @@ _DEFAULT_LIMIT = (int(os.getenv("RATE_LIMIT_DEFAULT_MAX", "120")), int(os.getenv
 _AUTH_LIMIT = (int(os.getenv("RATE_LIMIT_AUTH_MAX", "10")), int(os.getenv("RATE_LIMIT_AUTH_WINDOW", "60")))
 _WRITE_LIMIT = (int(os.getenv("RATE_LIMIT_WRITE_MAX", "60")), int(os.getenv("RATE_LIMIT_WRITE_WINDOW", "60")))
 _EVAL_LIMIT = (int(os.getenv("RATE_LIMIT_EVAL_MAX", "20")), int(os.getenv("RATE_LIMIT_EVAL_WINDOW", "60")))
-# Account reset is destructive and password-gated — treat it like a login
-# throttle so a leaked token can't brute-force its way through confirmation.
-_RESET_LIMIT = (int(os.getenv("RATE_LIMIT_RESET_MAX", "3")), int(os.getenv("RATE_LIMIT_RESET_WINDOW", "900")))
+# Account reset is destructive and password-gated. 10 attempts per 15 min
+# is forgiving enough for a legit user who mis-types their password a few
+# times, while still making a brute-force attempt infeasible (~960/day/IP
+# worst case — Supabase's own throttles kick in long before that matters).
+_RESET_LIMIT = (int(os.getenv("RATE_LIMIT_RESET_MAX", "10")), int(os.getenv("RATE_LIMIT_RESET_WINDOW", "900")))
 
 # Matched against request.url.path. Longer prefix wins.
 _ROUTE_LIMITS: Dict[str, Tuple[int, int]] = {

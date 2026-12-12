@@ -82,11 +82,24 @@ export const Settings: React.FC = () => {
       navigate("/", { replace: true });
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
-      const message =
+      let message =
         (typeof detail === "object" && detail?.message) ||
         (typeof detail === "string" && detail) ||
         err?.message ||
         "Reset failed. Try again.";
+
+      // Surface a friendlier message for the throttle. The rate limiter
+      // returns a Retry-After header in seconds; show minutes if long.
+      if (err?.response?.status === 429) {
+        const retryAfter = parseInt(err?.response?.headers?.["retry-after"] || "0", 10);
+        if (retryAfter > 60) {
+          const mins = Math.ceil(retryAfter / 60);
+          message = `Too many reset attempts. Try again in about ${mins} minute${mins === 1 ? "" : "s"}.`;
+        } else if (retryAfter > 0) {
+          message = `Too many reset attempts. Try again in ${retryAfter} second${retryAfter === 1 ? "" : "s"}.`;
+        }
+      }
+
       setResetError(message);
     } finally {
       setResetSubmitting(false);
@@ -496,8 +509,9 @@ export const Settings: React.FC = () => {
                 </p>
               </div>
               <Button
+                variant="danger"
                 onClick={() => setShowResetModal(true)}
-                className="bg-red-600 hover:bg-red-500 text-white text-xs font-semibold shrink-0 gap-2"
+                className="!bg-red-600 hover:!bg-red-500 !text-white !border-red-600 hover:!border-red-500 text-xs font-semibold shrink-0 gap-2 shadow-md shadow-red-500/20"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Reset My Account
@@ -643,10 +657,11 @@ export const Settings: React.FC = () => {
                   Cancel
                 </Button>
                 <Button
+                  variant="danger"
                   onClick={handleResetAccount}
                   disabled={!canSubmitReset}
                   isLoading={resetSubmitting}
-                  className="bg-red-600 hover:bg-red-500 text-white text-xs font-semibold gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="!bg-red-600 hover:!bg-red-500 !text-white !border-red-600 hover:!border-red-500 text-xs font-semibold gap-2 shadow-md shadow-red-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Permanently Reset Account
