@@ -443,10 +443,13 @@ export const Compare: React.FC = () => {
                       id="bp-a-select"
                       value={blueprintAId ?? ""}
                       onChange={(e) => handleBlueprintAChange(e.target.value)}
+                      disabled={!bpLoading && (blueprints || []).length === 0}
                       className="h-8 text-xs py-0"
                     >
                       {bpLoading ? (
                         <option>Loading…</option>
+                      ) : (blueprints || []).length === 0 ? (
+                        <option value="">No blueprints yet</option>
                       ) : (
                         (blueprints || []).map((bp) => (
                           <option key={bp.id} value={bp.id}>{bp.name}</option>
@@ -516,10 +519,13 @@ export const Compare: React.FC = () => {
                       id="bp-b-select"
                       value={blueprintBId ?? ""}
                       onChange={(e) => handleBlueprintBChange(e.target.value)}
+                      disabled={!bpLoading && (blueprints || []).length === 0}
                       className="h-8 text-xs py-0"
                     >
                       {bpLoading ? (
                         <option>Loading…</option>
+                      ) : (blueprints || []).length === 0 ? (
+                        <option value="">No blueprints yet</option>
                       ) : (
                         (blueprints || []).map((bp) => (
                           <option key={bp.id} value={bp.id}>{bp.name}</option>

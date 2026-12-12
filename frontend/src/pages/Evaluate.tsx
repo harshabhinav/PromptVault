@@ -764,12 +764,19 @@ const PromptSlot: React.FC<{
         <select
           value={blueprintId}
           onChange={(e) => onBlueprintChange(e.target.value ? Number(e.target.value) : "")}
-          className="w-full bg-card/60 border border-border/60 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:border-indigo-500/60"
+          disabled={blueprints.length === 0}
+          className="w-full bg-card/60 border border-border/60 rounded-lg px-2 py-1.5 text-xs disabled:opacity-50 focus:outline-none focus:border-indigo-500/60"
         >
-          <option value="">— pick a blueprint —</option>
-          {blueprints.map((bp) => (
-            <option key={bp.id} value={bp.id}>{bp.name}</option>
-          ))}
+          {blueprints.length === 0 ? (
+            <option value="">No blueprints yet</option>
+          ) : (
+            <>
+              <option value="">— pick a blueprint —</option>
+              {blueprints.map((bp) => (
+                <option key={bp.id} value={bp.id}>{bp.name}</option>
+              ))}
+            </>
+          )}
         </select>
       </div>
       <div className="space-y-1.5">
