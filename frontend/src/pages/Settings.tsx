@@ -54,9 +54,7 @@ export const Settings: React.FC = () => {
   const [resetSubmitting, setResetSubmitting] = useState<boolean>(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const canSubmitReset =
-    !!resetPassword.trim() &&
-    resetPhrase.trim() === RESET_PHRASE &&
-    !resetSubmitting;
+    resetPhrase.trim() === RESET_PHRASE && !resetSubmitting;
 
   const closeResetModal = () => {
     if (resetSubmitting) return;
@@ -582,40 +580,6 @@ export const Settings: React.FC = () => {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="reset-pwd">
-                    Your PromptVault account password
-                  </Label>
-                  <div className="relative">
-                    <Input
-                      id="reset-pwd"
-                      type={resetRevealPwd ? "text" : "password"}
-                      value={resetPassword}
-                      onChange={(e) => {
-                        setResetPassword(e.target.value);
-                        if (resetError) setResetError(null);
-                      }}
-                      placeholder="Current password"
-                      className="pr-10"
-                      autoComplete="current-password"
-                      autoFocus
-                      disabled={resetSubmitting}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setResetRevealPwd((v) => !v)}
-                      className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
-                      aria-label={resetRevealPwd ? "Hide password" : "Show password"}
-                    >
-                      {resetRevealPwd ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
                   <Label htmlFor="reset-phrase">
                     Type{" "}
                     <code className="px-1.5 py-0.5 rounded bg-red-500/15 text-red-300 font-mono text-[10px]">
@@ -635,6 +599,7 @@ export const Settings: React.FC = () => {
                     autoComplete="off"
                     spellCheck={false}
                     disabled={resetSubmitting}
+                    autoFocus
                     className="font-mono text-xs"
                   />
                 </div>
