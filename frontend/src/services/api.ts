@@ -404,6 +404,16 @@ export const settingsApi = {
     const res = await api.post("/settings/api-key/test");
     return res.data;
   },
+  resetAccount: async (
+    password: string,
+    confirmation_phrase: string
+  ): Promise<{ message: string; removed: Record<string, number> }> => {
+    const res = await api.post("/settings/account/reset", {
+      password,
+      confirmation_phrase,
+    });
+    return res.data;
+  },
 };
 
 // ---------------- Evaluation Engine ----------------

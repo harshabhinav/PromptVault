@@ -26,6 +26,9 @@ _DEFAULT_LIMIT = (int(os.getenv("RATE_LIMIT_DEFAULT_MAX", "120")), int(os.getenv
 _AUTH_LIMIT = (int(os.getenv("RATE_LIMIT_AUTH_MAX", "10")), int(os.getenv("RATE_LIMIT_AUTH_WINDOW", "60")))
 _WRITE_LIMIT = (int(os.getenv("RATE_LIMIT_WRITE_MAX", "60")), int(os.getenv("RATE_LIMIT_WRITE_WINDOW", "60")))
 _EVAL_LIMIT = (int(os.getenv("RATE_LIMIT_EVAL_MAX", "20")), int(os.getenv("RATE_LIMIT_EVAL_WINDOW", "60")))
+# Account reset is destructive and password-gated — treat it like a login
+# throttle so a leaked token can't brute-force its way through confirmation.
+_RESET_LIMIT = (int(os.getenv("RATE_LIMIT_RESET_MAX", "3")), int(os.getenv("RATE_LIMIT_RESET_WINDOW", "900")))
 
 # Matched against request.url.path. Longer prefix wins.
 _ROUTE_LIMITS: Dict[str, Tuple[int, int]] = {
@@ -48,6 +51,8 @@ _ROUTE_LIMITS: Dict[str, Tuple[int, int]] = {
     "/api/compare": _WRITE_LIMIT,
     "/playground/chat": _WRITE_LIMIT,
     "/api/playground/chat": _WRITE_LIMIT,
+    "/settings/account/reset": _RESET_LIMIT,
+    "/api/settings/account/reset": _RESET_LIMIT,
 }
 
 _buckets: Dict[Tuple[str, str], Deque[float]] = {}

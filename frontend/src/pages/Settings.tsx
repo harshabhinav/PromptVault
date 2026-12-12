@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Key, Eye, EyeOff, Save, Trash2, CheckCircle2, AlertCircle, RefreshCw,
-  ShieldCheck, ExternalLink, Sparkles, LogOut, UserCheck
+  ShieldCheck, ExternalLink, Sparkles, LogOut, UserCheck, AlertTriangle, X
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
@@ -44,6 +44,54 @@ export const Settings: React.FC = () => {
 
   const [showLogoutModal, setShowLogoutModal] = useState<boolean>(false);
   const [loggingOut, setLoggingOut] = useState<boolean>(false);
+
+  // Danger Zone — account reset modal state.
+  const RESET_PHRASE = "DELETE MY DATA";
+  const [showResetModal, setShowResetModal] = useState<boolean>(false);
+  const [resetPassword, setResetPassword] = useState<string>("");
+  const [resetRevealPwd, setResetRevealPwd] = useState<boolean>(false);
+  const [resetPhrase, setResetPhrase] = useState<string>("");
+  const [resetSubmitting, setResetSubmitting] = useState<boolean>(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const canSubmitReset =
+    !!resetPassword.trim() &&
+    resetPhrase.trim() === RESET_PHRASE &&
+    !resetSubmitting;
+
+  const closeResetModal = () => {
+    if (resetSubmitting) return;
+    setShowResetModal(false);
+    setResetPassword("");
+    setResetPhrase("");
+    setResetError(null);
+    setResetRevealPwd(false);
+  };
+
+  const handleResetAccount = async () => {
+    if (!canSubmitReset) return;
+    setResetSubmitting(true);
+    setResetError(null);
+    try {
+      await settingsApi.resetAccount(resetPassword, resetPhrase.trim());
+      // Blow away every cached query so no stale blueprint/activity/eval
+      // data lingers after the reset; the next visit refetches from the
+      // now-empty workspace.
+      queryClient.clear();
+      flash("Your PromptVault workspace has been reset.");
+      closeResetModal();
+      navigate("/", { replace: true });
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail;
+      const message =
+        (typeof detail === "object" && detail?.message) ||
+        (typeof detail === "string" && detail) ||
+        err?.message ||
+        "Reset failed. Try again.";
+      setResetError(message);
+    } finally {
+      setResetSubmitting(false);
+    }
+  };
 
   const userDisplayName =
     user?.user_metadata?.full_name || user?.email?.split("@")[0] || "PromptVault User";
@@ -419,12 +467,195 @@ export const Settings: React.FC = () => {
         </div>
       </div>
 
+      {/* Danger Zone — absolute bottom of the Settings page. Separated
+          from the normal sections above by a wide margin and red-tinted
+          card chrome so it reads as destructive at a glance. */}
+      <div className="mt-10 pt-6 border-t border-red-500/15">
+        <Card className="glass-card shadow-none border-red-500/30 bg-red-500/[0.04]">
+          <CardHeader className="p-5 border-b border-red-500/20">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-red-400" />
+              <CardTitle className="text-sm font-semibold text-red-300">
+                Danger Zone
+              </CardTitle>
+            </div>
+            <CardDescription className="text-xs text-red-300/70 mt-1">
+              Irreversible actions. Please read carefully.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="min-w-0 pr-0 sm:pr-6">
+                <h4 className="text-sm font-semibold text-foreground">
+                  Reset My PromptVault Account
+                </h4>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                  Permanently delete all your saved prompts, blueprints,
+                  versions, comparison history, and AI evaluation data.
+                  Your login stays — so you can start fresh.
+                </p>
+              </div>
+              <Button
+                onClick={() => setShowResetModal(true)}
+                className="bg-red-600 hover:bg-red-500 text-white text-xs font-semibold shrink-0 gap-2"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Reset My Account
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
       <LogoutModal
         isOpen={showLogoutModal}
         onClose={() => setShowLogoutModal(false)}
         onConfirm={handleLogout}
         isLoading={loggingOut}
       />
+
+      {/* Account reset confirmation modal */}
+      <AnimatePresence>
+        {showResetModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+          >
+            <div
+              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+              onClick={closeResetModal}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.15 }}
+              className="relative w-full max-w-md rounded-2xl border border-red-500/30 bg-neutral-950/95 shadow-2xl shadow-red-500/10"
+            >
+              <div className="flex items-start justify-between p-5 border-b border-red-500/15">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-8 w-8 rounded-lg bg-red-500/15 text-red-400 flex items-center justify-center">
+                    <AlertTriangle className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Reset My PromptVault Account
+                    </h3>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      This action cannot be undone.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeResetModal}
+                  disabled={resetSubmitting}
+                  className="text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="rounded-lg border border-red-500/25 bg-red-500/[0.06] p-3 text-[11px] text-red-200/90 leading-relaxed">
+                  You are about to permanently delete every blueprint,
+                  version, test case, comparison, and AI evaluation on
+                  this account. Your login credentials will remain so
+                  you can sign back in to a fresh workspace.
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="reset-pwd">
+                    Your PromptVault account password
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="reset-pwd"
+                      type={resetRevealPwd ? "text" : "password"}
+                      value={resetPassword}
+                      onChange={(e) => {
+                        setResetPassword(e.target.value);
+                        if (resetError) setResetError(null);
+                      }}
+                      placeholder="Current password"
+                      className="pr-10"
+                      autoComplete="current-password"
+                      autoFocus
+                      disabled={resetSubmitting}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setResetRevealPwd((v) => !v)}
+                      className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
+                      aria-label={resetRevealPwd ? "Hide password" : "Show password"}
+                    >
+                      {resetRevealPwd ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="reset-phrase">
+                    Type{" "}
+                    <code className="px-1.5 py-0.5 rounded bg-red-500/15 text-red-300 font-mono text-[10px]">
+                      {RESET_PHRASE}
+                    </code>{" "}
+                    to confirm
+                  </Label>
+                  <Input
+                    id="reset-phrase"
+                    type="text"
+                    value={resetPhrase}
+                    onChange={(e) => {
+                      setResetPhrase(e.target.value);
+                      if (resetError) setResetError(null);
+                    }}
+                    placeholder={RESET_PHRASE}
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={resetSubmitting}
+                    className="font-mono text-xs"
+                  />
+                </div>
+
+                {resetError && (
+                  <div className="flex items-start gap-2 text-[11px] text-red-300 bg-red-500/10 border border-red-500/25 rounded-lg p-2.5">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                    <span>{resetError}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 p-5 pt-0">
+                <Button
+                  variant="outline"
+                  onClick={closeResetModal}
+                  disabled={resetSubmitting}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={handleResetAccount}
+                  disabled={!canSubmitReset}
+                  isLoading={resetSubmitting}
+                  className="bg-red-600 hover:bg-red-500 text-white text-xs font-semibold gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Permanently Reset Account
+                </Button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };
