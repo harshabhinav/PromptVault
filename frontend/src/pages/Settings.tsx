@@ -45,22 +45,26 @@ export const Settings: React.FC = () => {
   const [showLogoutModal, setShowLogoutModal] = useState<boolean>(false);
   const [loggingOut, setLoggingOut] = useState<boolean>(false);
 
-  // Danger Zone — account reset modal state. The typed confirmation
-  // phrase is the sole human guard; the request is already behind the
-  // user's live Supabase JWT, so no second password step is needed.
+  // Danger Zone — account reset modal state.
   const RESET_PHRASE = "DELETE MY DATA";
   const [showResetModal, setShowResetModal] = useState<boolean>(false);
+  const [resetPassword, setResetPassword] = useState<string>("");
+  const [resetRevealPwd, setResetRevealPwd] = useState<boolean>(false);
   const [resetPhrase, setResetPhrase] = useState<string>("");
   const [resetSubmitting, setResetSubmitting] = useState<boolean>(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const canSubmitReset =
-    resetPhrase.trim() === RESET_PHRASE && !resetSubmitting;
+    !!resetPassword.trim() &&
+    resetPhrase.trim() === RESET_PHRASE &&
+    !resetSubmitting;
 
   const closeResetModal = () => {
     if (resetSubmitting) return;
     setShowResetModal(false);
+    setResetPassword("");
     setResetPhrase("");
     setResetError(null);
+    setResetRevealPwd(false);
   };
 
   const handleResetAccount = async () => {
@@ -68,7 +72,7 @@ export const Settings: React.FC = () => {
     setResetSubmitting(true);
     setResetError(null);
     try {
-      await settingsApi.resetAccount(resetPhrase.trim());
+      await settingsApi.resetAccount(resetPassword, resetPhrase.trim());
       // Blow away every cached query so no stale blueprint/activity/eval
       // data lingers after the reset; the next visit refetches from the
       // now-empty workspace.
@@ -578,6 +582,40 @@ export const Settings: React.FC = () => {
                 </div>
 
                 <div className="space-y-2">
+                  <Label htmlFor="reset-pwd">
+                    Your PromptVault account password
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="reset-pwd"
+                      type={resetRevealPwd ? "text" : "password"}
+                      value={resetPassword}
+                      onChange={(e) => {
+                        setResetPassword(e.target.value);
+                        if (resetError) setResetError(null);
+                      }}
+                      placeholder="Current password"
+                      className="pr-10"
+                      autoComplete="current-password"
+                      autoFocus
+                      disabled={resetSubmitting}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setResetRevealPwd((v) => !v)}
+                      className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
+                      aria-label={resetRevealPwd ? "Hide password" : "Show password"}
+                    >
+                      {resetRevealPwd ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
                   <Label htmlFor="reset-phrase">
                     Type{" "}
                     <code className="px-1.5 py-0.5 rounded bg-red-500/15 text-red-300 font-mono text-[10px]">
@@ -597,7 +635,6 @@ export const Settings: React.FC = () => {
                     autoComplete="off"
                     spellCheck={false}
                     disabled={resetSubmitting}
-                    autoFocus
                     className="font-mono text-xs"
                   />
                 </div>
