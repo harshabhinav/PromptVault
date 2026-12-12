@@ -224,6 +224,9 @@ export const Compare: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard-activities"] });
+      // Comparison History modal reads this query; invalidating keeps
+      // the tile count and the modal list in sync after each logged diff.
+      queryClient.invalidateQueries({ queryKey: ["comparison-history"] });
       // Scroll is handled by the isDiffGenerated effect above so the
       // same code path runs whether backend logging succeeded or not.
       setIsDiffGenerated(true);
