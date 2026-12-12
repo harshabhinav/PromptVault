@@ -331,49 +331,6 @@ export const dashboardApi = {
   }
 };
 
-export interface PlaygroundMessage {
-  role: "user" | "assistant";
-  content: string;
-  timestamp?: string;
-  latency?: number;
-  tokens?: number;
-}
-
-export const playgroundApi = {
-  chat: async (data: {
-    blueprint_id?: number;
-    version_id?: number;
-    is_draft?: boolean;
-    draft_system_prompt?: string;
-    draft_user_prompt?: string;
-    messages: { role: string; content: string }[];
-    model?: string;
-    temperature?: number;
-    max_tokens?: number;
-  }): Promise<{ role: "assistant"; content: string; latency?: number; tokens?: number; cost?: number; timestamp?: string }> => {
-    const res = await api.post("/playground/chat", data);
-    return res.data;
-  },
-  save: async (data: {
-    blueprint_id: number;
-    version_id?: number;
-    version_label?: string;
-    messages: any[];
-    model?: string;
-    temperature?: number;
-    max_tokens?: number;
-    conversation_id?: string;
-  }): Promise<{ message: string; session_id: number; conversation_id: string }> => {
-    const res = await api.post("/playground/save", data);
-    return res.data;
-  },
-  getSessions: async (blueprintId: number): Promise<any[]> => {
-    const res = await api.get(`/playground/sessions/${blueprintId}`);
-    return res.data;
-  }
-};
-
-
 export interface ApiKeyStatus {
   configured: boolean;
   provider: string;

@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Editor from "@monaco-editor/react";
 import { 
   Save, Play, History, Settings2, Sparkles, Variable, 
-  ArrowLeft, GitCommit, Check, Copy, Trash2, Plus, AlertCircle, CopyCheck, Trash, Edit, CheckSquare, X, Layers, ArrowRightLeft, RotateCcw, MessageSquare, MoreVertical, FileText, Loader2
+  ArrowLeft, GitCommit, Check, Copy, Trash2, Plus, AlertCircle, CopyCheck, Trash, Edit, CheckSquare, X, Layers, ArrowRightLeft, RotateCcw, MoreVertical, FileText, Loader2
 } from "lucide-react";
 import { blueprintApi, versionApi, testCaseApi, Blueprint, Version, TestCase } from "../services/api";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../components/ui/Card";
@@ -13,7 +13,6 @@ import { Button } from "../components/ui/Button";
 import { Badge } from "../components/ui/Badge";
 import { Input, Textarea, Select, Label } from "../components/ui/Input";
 import { formatLocalTimestamp, getVersionLabel } from "../utils/date";
-import { PromptPlaygroundModal } from "../components/PromptPlaygroundModal";
 import { DeleteBlueprintModal } from "../components/DeleteBlueprintModal";
 import { useAuth } from "../context/AuthContext";
 
@@ -57,9 +56,6 @@ export const BlueprintEditor: React.FC = () => {
 
   const [copied, setCopied] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [showPlayground, setShowPlayground] = useState(false);
-  const [useDraftForPlayground, setUseDraftForPlayground] = useState(false);
-  const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
 
   // Description editor state
   const [showDescModal, setShowDescModal] = useState(false);
@@ -84,15 +80,6 @@ export const BlueprintEditor: React.FC = () => {
     return () => document.removeEventListener("mousedown", handler);
   }, [showBpMenu]);
 
-  const handleOpenPlayground = () => {
-    if (isUnsaved) {
-      setShowUnsavedDialog(true);
-    } else {
-      setUseDraftForPlayground(false);
-      setShowPlayground(true);
-    }
-  };
-  
   // Single test run execution result
   const [singleTestResult, setSingleTestResult] = useState<{ output_text: string; latency: number; token_usage: number; estimated_cost: number; timestamp: string } | null>(null);
 
@@ -140,7 +127,6 @@ export const BlueprintEditor: React.FC = () => {
     setTcInput("");
     setTcExpected("");
     setSingleTestResult(null);
-    setShowPlayground(false);
   }, [blueprintId]);
 
   // Auto-select latest version if versions exist
@@ -1157,19 +1143,9 @@ export const BlueprintEditor: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={handleOpenPlayground}
-            className="h-8 text-xs gap-1.5 border-indigo-500/40 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 font-semibold transition-all"
-            title="Open live prompt playground chat for active version"
-          >
-            <MessageSquare className="h-3.5 w-3.5 text-indigo-400" />
-            Prompt Playground
-          </Button>
-          <Button 
-            variant="outline" 
-            size="sm" 
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => navigate(`/git-diff?id=${blueprintId}`)}
             disabled={versions.length < 2}
             className="h-8 text-xs gap-1.5"
@@ -1187,78 +1163,6 @@ export const BlueprintEditor: React.FC = () => {
           </Button>
         </div>
       </div>
-
-      {/* UNSAVED DRAFT CONFIRMATION MODAL */}
-      <AnimatePresence>
-        {showUnsavedDialog && (
-          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in select-none">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 10 }}
-              className="bg-card border border-amber-500/40 p-6 rounded-2xl max-w-md w-full shadow-2xl space-y-4 font-sans"
-            >
-              <div className="flex items-center gap-3 text-amber-400">
-                <AlertCircle className="h-6 w-6 shrink-0 animate-pulse" />
-                <h3 className="text-base font-bold text-foreground">Unsaved Draft Prompt Detected</h3>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Your editor contains uncommitted draft prompt changes.
-                <br /><br />
-                Choose how you want to proceed with the Prompt Playground:
-              </p>
-              <div className="space-y-2 pt-1">
-                <Button
-                  onClick={() => {
-                    setShowUnsavedDialog(false);
-                    setUseDraftForPlayground(true);
-                    setShowPlayground(true);
-                  }}
-                  className="w-full h-9 text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-semibold flex items-center justify-center gap-2"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Test Current Draft
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setShowUnsavedDialog(false);
-                    setShowCommitDrawer(true);
-                  }}
-                  className="w-full h-9 text-xs border-indigo-500/40 text-indigo-300 hover:bg-indigo-500/10 flex items-center justify-center gap-2"
-                >
-                  <GitCommit className="h-3.5 w-3.5" />
-                  Save Version First
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => setShowUnsavedDialog(false)}
-                  className="w-full h-8 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  Cancel
-                </Button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* PROMPT PLAYGROUND MODAL */}
-      <PromptPlaygroundModal
-        isOpen={showPlayground}
-        onClose={() => setShowPlayground(false)}
-        blueprintName={blueprint.name}
-        blueprintId={blueprint.id}
-        versions={versions}
-        selectedVersion={selectedVersion}
-        onSelectVersion={loadVersionDetails}
-        isDraft={useDraftForPlayground}
-        systemPrompt={systemPrompt}
-        userPrompt={userPrompt}
-        modelName={modelName}
-        temperature={temperature}
-        maxTokens={maxTokens}
-      />
 
       {/* COMMIT VERSION DRAWER */}
       <AnimatePresence>
